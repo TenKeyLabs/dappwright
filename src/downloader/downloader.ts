@@ -48,14 +48,15 @@ async function downloadWalletExtension(
   releasesUrl: string,
   recommendedVersion: string,
 ): Promise<DownloadResult> {
-  const paths = createDownloadStatePaths(downloadDir(walletId, version));
+  const rootDir = downloadDir(walletId, version);
 
   if (!version) {
     // eslint-disable-next-line no-console
     console.info(`Running tests on local ${walletId} build`);
-    return { path: paths.rootDir, wasDownloaded: false };
+    return { path: rootDir, wasDownloaded: false };
   }
 
+  const paths = createDownloadStatePaths(rootDir);
   // Workers race for the claim rather than electing a downloader by worker index. Index based
   // election breaks as soon as more than one wallet is downloaded concurrently (eg. parallel
   // Playwright projects), since only one worker holds index 0 and every worker for the other
