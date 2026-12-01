@@ -1,5 +1,4 @@
 import { CoinbaseWallet, MetaMaskWallet } from '../src';
-import { forCoinbase, forMetaMask } from './helpers/itForWallet';
 import { testWithWallet as test, useProjectAccount } from './helpers/walletTest';
 
 // These are the only tests that transact, so make sure the wallet is back on the account this
@@ -38,47 +37,45 @@ test.describe('when interacting with dapps', () => {
   });
 
   test('should be able to connect', async ({ wallet, page }) => {
-    await forCoinbase(wallet, async () => {
-      await page.click('.connect-button');
-      await wallet.approve();
+    test.skip(!(wallet instanceof CoinbaseWallet), 'MetaMask connects during sign-in.');
 
-      await page.waitForSelector('#connected');
-    });
+    await page.click('.connect-button');
+    await wallet.approve();
+
+    await page.waitForSelector('#connected');
   });
 
   test('should be able to sign in', async ({ wallet, page }) => {
-    await forMetaMask(wallet, async () => {
-      await page.click('.signin-button');
-      await wallet.signin();
+    test.skip(!(wallet instanceof MetaMaskWallet), 'Coinbase does not implement the sign-in action.');
 
-      await page.waitForSelector('#signedIn');
-    });
+    await page.click('.signin-button');
+    await wallet.signin();
+
+    await page.waitForSelector('#signedIn');
   });
 
   test('should sign SIWE complient message', async ({ wallet, page }) => {
-    await forMetaMask(wallet, async () => {
-      await page.click('.sign-siwe-message');
-      await wallet.sign();
+    test.skip(!(wallet instanceof MetaMaskWallet), 'This SIWE signing flow uses MetaMask.');
 
-      await page.waitForSelector('#siweSigned');
-    });
+    await page.click('.sign-siwe-message');
+    await wallet.sign();
+
+    await page.waitForSelector('#siweSigned');
   });
 
   test('should be able to sign in again', async ({ wallet, page }) => {
-    await forMetaMask(wallet, async () => {
-      await page.click('.signin-button');
-      await wallet.signin();
+    test.skip(!(wallet instanceof MetaMaskWallet), 'Coinbase does not implement the sign-in action.');
 
-      await page.waitForSelector('#signedIn');
-    });
+    await page.click('.signin-button');
+    await wallet.signin();
+
+    await page.waitForSelector('#signedIn');
   });
 
   test('should be able to switch networks', async ({ wallet, page }) => {
     await page.click('.switch-network-live-test-button');
 
-    await forMetaMask(wallet, async () => {
-      await wallet.confirmNetworkSwitch();
-    });
+    if (wallet instanceof MetaMaskWallet) await wallet.confirmNetworkSwitch();
 
     await page.waitForSelector('#switchNetwork');
     await page.click('.switch-network-local-test-button');
