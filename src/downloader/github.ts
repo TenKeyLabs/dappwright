@@ -2,6 +2,7 @@ import fs from 'fs';
 import { get } from 'https';
 import path from 'path';
 import { pipeline as pipelineCallback } from 'stream';
+import { text } from 'stream/consumers';
 import { promisify } from 'util';
 import { request } from './request';
 
@@ -29,52 +30,42 @@ type GithubReleaseResponse = {
 export const isChromeReleaseAsset = (name: string): boolean =>
   name.includes('chrome') && name.endsWith('.zip') && !name.includes('flask');
 
-export const getGithubRelease = (releasesUrl: string, version: string): Promise<GithubRelease> =>
-  new Promise((resolve, reject) => {
-    const tagRegex = RegExp(`v?${version}$`, 'img');
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    const options = { headers: { 'User-Agent': 'Mozilla/5.0' } };
+export const getGithubRelease = async (releasesUrl: string, version: string): Promise<GithubRelease> => {
+  const tagRegex = RegExp(`v?${version}$`, 'img');
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  const options = { headers: { 'User-Agent': 'Mozilla/5.0' } };
 
-    if (process.env.GITHUB_TOKEN) options.headers['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
-    const url = new URL(releasesUrl);
-    url.searchParams.set('per_page', '100');
-    const request = get(url.toString(), options, (response) => {
-      let body = '';
-      response.on('data', (chunk) => {
-        body += chunk;
-      });
-
-      response.on('end', () => {
-        const data = JSON.parse(body) as GithubResponse;
-        if (!Array.isArray(data)) {
-          return reject(
-            // eslint-disable-next-line max-len
-            `There was a problem connecting to github API to get the extension release (URL: ${releasesUrl}). Error: ${data.message}`,
-          );
-        }
-
-        for (const result of data) {
-          if (result.draft) continue;
-          if (version === 'latest' || tagRegex.test(result.tag_name)) {
-            for (const asset of result.assets) {
-              if (isChromeReleaseAsset(asset.name))
-                resolve({
-                  downloadUrl: asset.browser_download_url,
-                  filename: asset.name,
-                  tag: result.tag_name,
-                });
-            }
-          }
-        }
-        reject(`Version ${version} not found!`);
-      });
+  if (process.env.GITHUB_TOKEN) options.headers['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const url = new URL(releasesUrl);
+  url.searchParams.set('per_page', '100');
+  const body = await new Promise<string>((resolve, reject) => {
+    const pending = get(url.toString(), options, (response) => {
+      text(response).then(resolve, reject);
     });
-    request.on('error', (error) => {
-      // eslint-disable-next-line no-console
-      console.warn('getGithubRelease error:', error.message);
-      throw error;
-    });
+    pending.on('error', reject);
   });
+
+  const data = JSON.parse(body) as GithubResponse;
+  if (!Array.isArray(data)) {
+    // eslint-disable-next-line max-len
+    throw `There was a problem connecting to github API to get the extension release (URL: ${releasesUrl}). Error: ${data.message}`;
+  }
+
+  for (const result of data) {
+    if (result.draft) continue;
+    if (version === 'latest' || tagRegex.test(result.tag_name)) {
+      for (const asset of result.assets) {
+        if (isChromeReleaseAsset(asset.name))
+          return {
+            downloadUrl: asset.browser_download_url,
+            filename: asset.name,
+            tag: result.tag_name,
+          };
+      }
+    }
+  }
+  throw `Version ${version} not found!`;
+};
 
 export const downloadGithubRelease = async (name: string, url: string, location: string): Promise<string> => {
   if (!fs.existsSync(location)) {
