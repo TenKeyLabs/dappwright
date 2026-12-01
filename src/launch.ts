@@ -18,14 +18,16 @@ export async function launch(browserName: string, options: OfficialOptions): Pro
   const userDataDir = await resetBrowserSession(options);
   const browserContext = await launchBrowser(wallet, userDataDir, officialOptions);
 
-  const walletInstance = await getWallet(wallet.id, browserContext);
-  await closeWalletSetupPopup(wallet.id, browserContext, walletInstance.page);
-  await reduceWalletMotion(browserContext, walletInstance.page);
+  try {
+    const walletInstance = await getWallet(wallet.id, browserContext);
+    await closeWalletSetupPopup(wallet.id, browserContext, walletInstance.page);
+    await reduceWalletMotion(browserContext, walletInstance.page);
 
-  return {
-    wallet: walletInstance,
-    browserContext,
-  };
+    return { wallet: walletInstance, browserContext };
+  } catch (error) {
+    await browserContext.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 async function resetBrowserSession(options: OfficialOptions): Promise<string> {
