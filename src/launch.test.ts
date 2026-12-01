@@ -1,0 +1,73 @@
+import { EventEmitter } from 'events';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import playwright, { type BrowserContext } from 'playwright-core';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { bootstrap } from './bootstrap';
+import * as launcher from './launch';
+import type { DappwrightLaunchResponse } from './types';
+import { CoinbaseWallet } from './wallets/coinbase/coinbase';
+import * as wallets from './wallets/wallets';
+
+const options = { wallet: CoinbaseWallet.id, version: CoinbaseWallet.recommendedVersion };
+
+afterEach(() => vi.restoreAllMocks());
+
+it('preserves the initialization error and keeps the profile until Chromium shuts down', async () => {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dappwright-launch-test-'));
+  try {
+    vi.spyOn(os, 'tmpdir').mockReturnValue(path.relative(process.cwd(), path.join(tempDir, 'new-temp-root')));
+    vi.spyOn(CoinbaseWallet, 'download').mockResolvedValue('extension');
+    const initError = new Error('wallet initialization failed');
+    vi.spyOn(wallets, 'getWallet').mockRejectedValue(initError);
+    const closeError = new Error('close failed');
+    // Playwright marks the context as closing before trace disposal, so a retry can return early.
+    const close = vi.fn().mockRejectedValueOnce(closeError).mockResolvedValue(undefined);
+    const events = new EventEmitter();
+    const browserCloseError = new Error('browser still running');
+    const closeBrowser = vi
+      .fn()
+      .mockRejectedValueOnce(browserCloseError)
+      .mockImplementationOnce(async () => {
+        events.emit('close');
+      });
+    const context = Object.assign(events, {
+      close,
+      browser: () => ({ close: closeBrowser }),
+    }) as unknown as BrowserContext;
+    const start = vi.spyOn(playwright.chromium, 'launchPersistentContext');
+    start.mockResolvedValue(context);
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {});
+
+    await expect(launcher.launch('chromium', options)).rejects.toBe(initError);
+    expect(close).toHaveBeenCalledOnce();
+    expect(closeBrowser).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(browserCloseError);
+    const [profile] = start.mock.calls[0];
+    expect(path.isAbsolute(profile)).toBe(true);
+    expect(fs.existsSync(profile)).toBe(true);
+
+    await context.close();
+    expect(closeBrowser).toHaveBeenCalledTimes(2);
+    expect(fs.existsSync(profile)).toBe(false);
+  } finally {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+it('preserves the wallet setup error when bootstrap also fails to close the context', async () => {
+  const setupError = new Error('wallet setup failed');
+  const closeError = new Error('close failed');
+  const close = vi.fn().mockRejectedValue(closeError);
+  vi.spyOn(launcher, 'launch').mockResolvedValue({
+    wallet: { setup: vi.fn().mockRejectedValue(setupError) },
+    browserContext: { close },
+  } as unknown as DappwrightLaunchResponse);
+  const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {});
+
+  await expect(bootstrap('chromium', options)).rejects.toBe(setupError);
+  expect(close).toHaveBeenCalledOnce();
+  expect(warn).toHaveBeenCalledWith(closeError);
+});
