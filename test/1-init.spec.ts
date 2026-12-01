@@ -2,10 +2,18 @@ import { expect } from '@playwright/test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { CoinbaseWallet, MetaMaskWallet, OfficialOptions } from '../src';
+import type { BrowserContext } from 'playwright-core';
+import { CoinbaseWallet, launch, MetaMaskWallet, OfficialOptions } from '../src';
 import { launchBrowser } from '../src/launch';
 import { closeWalletSetupPopup, getWallet, openWalletHome, WalletOptions } from '../src/wallets/wallets';
 import { testWithWallet as test } from './helpers/walletTest';
+
+async function userDataDir(context: BrowserContext): Promise<string> {
+  const page = await context.newPage();
+  await page.goto('chrome://version');
+  const profilePath = await page.locator('#profile_path').innerText();
+  return path.dirname(profilePath);
+}
 
 test.describe(`when the test environment is initialized`, () => {
   test('should open, test page', async ({ page }) => {
@@ -17,6 +25,32 @@ test.describe(`when the test environment is initialized`, () => {
 
   test('should open the wallet', async ({ wallet }) => {
     expect(wallet.page).toBeTruthy();
+  });
+
+  test('should close concurrent launches of the same wallet independently', async ({}, info) => {
+    test.setTimeout(300_000);
+    const options = { ...(info.project.metadata as OfficialOptions), headless: info.project.use.headless };
+    const launches = [launch('chromium', options), launch('chromium', options)];
+    try {
+      const [first, second] = await Promise.all(launches);
+      const [firstDir, secondDir] = await Promise.all([
+        userDataDir(first.browserContext),
+        userDataDir(second.browserContext),
+      ]);
+      expect(firstDir).not.toBe(secondDir);
+      expect(fs.existsSync(firstDir)).toBe(true);
+
+      await first.browserContext.close();
+      expect(fs.existsSync(firstDir)).toBe(false);
+      expect(fs.existsSync(secondDir)).toBe(true);
+      await second.wallet.page.reload({ waitUntil: 'domcontentloaded' });
+
+      await second.browserContext.close();
+      expect(fs.existsSync(secondDir)).toBe(false);
+    } finally {
+      const results = await Promise.allSettled(launches);
+      await Promise.all(results.map((result) => result.status === 'fulfilled' && result.value.browserContext.close()));
+    }
   });
 
   test('should leave motion alone on the dapp', async ({ page }) => {
