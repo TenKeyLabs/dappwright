@@ -9,9 +9,6 @@ export default defineConfig({
   tsconfig: 'tsconfig.build.json',
   clean: true,
   sourcemap: true,
-  deps: {
-    neverBundle: ['@playwright/test'],
-  },
   // tsdown would otherwise emit the CJS build as index.cjs/index.d.cts. Keep
   // microbundle's names so the published "main"/"types"/"exports" paths hold.
   outExtensions: ({ format }) => (format === 'cjs' ? { js: '.js', dts: '.d.ts' } : {}),
