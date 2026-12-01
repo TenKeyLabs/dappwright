@@ -3,13 +3,7 @@ import { WalletIdOptions } from '../wallets/wallets';
 export const printVersion = (walletId: WalletIdOptions, version: string, recommendedVersion: string): void => {
   /* eslint-disable no-console */
   console.log(''); // new line
-  if (version === 'latest')
-    console.warn(
-      '\x1b[33m%s\x1b[0m',
-      // eslint-disable-next-line max-len
-      `It is not recommended to run ${walletId} with "latest" version. Use it at your own risk or set to the recommended version "${recommendedVersion}".`,
-    );
-  else if (isNewerVersion(recommendedVersion, version))
+  if (isNewerVersion(recommendedVersion, version))
     console.warn(
       '\x1b[33m%s\x1b[0m',
       `Seems you are running a newer version (${version}) of ${walletId} than recommended by the Dappwright team.

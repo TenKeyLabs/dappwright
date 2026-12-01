@@ -29,26 +29,18 @@ For additional information read root [readme](../README.md)
 
 <a name="launch"></a>
 
-## `dappwright.launch(browserName: string, options: OfficialOptions | CustomOptions): Promise<Browser>`
+## `dappwright.launch(browserName: string, options: OfficialOptions): Promise<DappwrightLaunchResponse>`
 
 ```typescript
 interface OfficialOptions {
-  metamaskVersion: 'latest' | string;
-  metamaskLocation?: Path;
-}
-
-type Path = string | { download: string; extract: string };
-```
-
-or
-
-```typescript
-interface CustomOptions {
-  metamaskPath: string;
+  wallet: 'metamask' | 'coinbase';
+  version?: string;
+  headless?: boolean;
+  additionalExtensions?: string[];
 }
 ```
 
-returns an instance of `browser` same as `playwright.launch`, but it also installs the MetaMask extension. [It supports all the regular `playwright.launch` options](https://playwright.dev/docs/api/class-browser#browser-new-context)
+Omit `version` to use the selected wallet’s `recommendedVersion` from your installed dAppwright package. To pin a different release, pass its exact version, such as `'12.16.0'` or `'v12.16.0'`. The result contains the wallet and its Playwright browser context.
 
 <a name="setup"></a>
 
@@ -68,16 +60,9 @@ type Step = (page: Page, options?: Options) => void;
 
 <a name="bootstrap"><a/>
 
-## `dappwright.bootstrap(puppeteerLib: typeof puppeteer, options: OfficialOptions & MetamaskOptions): Promise<[Dappwright, Page, Browser]>`
+## `dappwright.bootstrap(browserName: string, options: OfficialOptions & WalletOptions): Promise<[Dappwright, Page, BrowserContext]>`
 
-```typescript
-interface OfficialOptions {
-  metamaskVersion: 'latest' | string;
-  metamaskLocation?: Path;
-}
-```
-
-it runs `dappwright.launch` and `dappwright.setup` and return array with dappwright, page and browser
+`bootstrap` uses the same pinned wallet version as `launch`, runs wallet setup, and returns the wallet, its page, and the browser context.
 
 <a name="getMetamask"></a>
 

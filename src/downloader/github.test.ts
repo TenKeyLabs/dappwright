@@ -61,15 +61,8 @@ describe('getGithubRelease', () => {
     await expect(getGithubRelease(url, '3.50.0')).resolves.toMatchObject({ tag: 'v3.50.0' });
   });
 
-  it('keeps the latest published release with a compatible asset', async () => {
-    vi.mocked(requestText).mockResolvedValue(
-      json([
-        { ...release('4.0.0'), draft: true },
-        release('3.2.0', 'wallet-firefox.zip'),
-        release('3.1.0'),
-        release('3.0.0'),
-      ]),
-    );
-    await expect(getGithubRelease(url, 'latest')).resolves.toMatchObject({ tag: '3.1.0' });
+  it('skips a draft even when its tag matches the pin', async () => {
+    vi.mocked(requestText).mockResolvedValue(json({ ...release('3.50.0'), draft: true }));
+    await expect(getGithubRelease(url, '3.50.0')).rejects.toThrow('Version 3.50.0 not found');
   });
 });

@@ -15,8 +15,7 @@ export async function launch(browserName: string, options: OfficialOptions): Pro
   const wallet = getWalletType(officialOptions.wallet);
   if (!wallet) throw new Error('Wallet not supported');
 
-  const userDataDir = await resetBrowserSession(options);
-  const browserContext = await launchBrowser(wallet, userDataDir, officialOptions);
+  const browserContext = await launchBrowser(wallet, undefined, officialOptions);
 
   const walletInstance = await getWallet(wallet.id, browserContext);
   await closeWalletSetupPopup(wallet.id, browserContext, walletInstance.page);
@@ -47,7 +46,7 @@ async function resetBrowserSession(options: OfficialOptions): Promise<string> {
 
 export async function launchBrowser(
   wallet: WalletTypes,
-  userDataDir: string,
+  userDataDir: string | undefined,
   options: OfficialOptions,
 ): Promise<BrowserContext> {
   const extensionPath = await wallet.download(options);
@@ -68,7 +67,8 @@ export async function launchBrowser(
     // in bounds. This does not affect page viewports, which Playwright emulates separately.
     browserArgs.push(`--screen-info={1920x1080}`);
   }
-  return await playwright.chromium.launchPersistentContext(userDataDir, {
+  const profileDir = userDataDir ?? (await resetBrowserSession(options));
+  return await playwright.chromium.launchPersistentContext(profileDir, {
     headless: false,
     args: browserArgs,
   });

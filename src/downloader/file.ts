@@ -8,7 +8,6 @@ import { EXTENSION_PUB_KEY } from './constants';
 
 export const downloadDir = (walletId: WalletIdOptions, version: string, legacy = false): string => {
   const walletDir = path.resolve(os.tmpdir(), 'dappwright', walletId);
-  if (!version) return walletDir;
   // Read existing version-like directories using their original spelling. Only numeric
   // tags use that layout for new installs to avoid underscore and filesystem case collisions.
   const readable = legacy ? /^[\w.+-]+$/.test(version) : /^v?\d+(?:\.\d+)*$/.test(version);

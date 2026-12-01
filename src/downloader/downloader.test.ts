@@ -83,51 +83,47 @@ describe('createWalletDownloader', () => {
     cleanupTestDir(testDir);
   });
 
-  describe('factory function behavior', () => {
-    it('should create a downloader function', () => {
-      const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
-      expect(typeof downloader).toBe('function');
+  describe('version selection', () => {
+    it.each([
+      ['metamask', '13.56.0'],
+      ['coinbase', '3.151.0'],
+    ] as const)('uses the recommended pin when %s has no explicit version', async (wallet, pin) => {
+      const downloader = createWalletDownloader(wallet, mockReleasesUrl, pin);
+      mockGetGithubRelease.mockResolvedValue({
+        tag: pin,
+        filename: 'wallet.zip',
+        downloadUrl: 'https://example.com/wallet.zip',
+      });
+
+      expect(await downloader({ wallet })).toBe(testDir);
+      expect(await downloader({ wallet, version: pin })).toBe(testDir);
+      expect(mockGetGithubRelease.mock.calls).toEqual([[mockReleasesUrl, pin]]);
+      expect(mockDownloadGithubRelease).toHaveBeenCalledTimes(1);
     });
 
-    it('should return a function that accepts OfficialOptions', async () => {
+    it.each(['latest', '', ' ', '*', '13.x', '^13.56.0', 'stable'])(
+      'rejects %j before touching the cache or GitHub',
+      async (version) => {
+        const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
+        await expect(downloader({ wallet: mockWalletId, version })).rejects.toThrow(
+          'Expected a pinned metamask version',
+        );
+        expect(mockDownloadDir).not.toHaveBeenCalled();
+        expect(mockGetGithubRelease).not.toHaveBeenCalled();
+      },
+    );
+
+    it('honors an explicit prerelease pin', async () => {
+      const tag = 'v12.23.0-rc.1';
       const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
-      const options: OfficialOptions = {
-        wallet: 'metamask',
-        version: '',
-      };
+      mockGetGithubRelease.mockResolvedValue({
+        tag,
+        filename: 'wallet.zip',
+        downloadUrl: 'https://example.com/wallet.zip',
+      });
 
-      const result = await downloader(options);
-
-      expect(typeof result).toBe('string');
-      expect(result).toBe(testDir);
-    });
-  });
-
-  describe('local build scenario', () => {
-    it('should handle empty version string', async () => {
-      const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
-      const options: OfficialOptions = {
-        wallet: 'metamask',
-        version: '',
-      };
-
-      const result = await downloader(options);
-
-      expect(result).toBe(testDir);
-      expect(mockPrintVersion).not.toHaveBeenCalled();
-      expect(mockGetGithubRelease).not.toHaveBeenCalled();
-    });
-
-    it('should handle undefined version', async () => {
-      const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
-      const options: OfficialOptions = {
-        wallet: 'metamask',
-        version: undefined,
-      };
-
-      const result = await downloader(options);
-
-      expect(result).toBe(testDir);
+      await downloader({ wallet: mockWalletId, version: tag });
+      expect(mockGetGithubRelease).toHaveBeenCalledWith(mockReleasesUrl, tag);
     });
   });
 
@@ -203,95 +199,23 @@ describe('createWalletDownloader', () => {
       expect(fs.readFileSync(path.join(testDir, DOWNLOAD_STATE_FILES.success), 'utf8')).toBe('v3.50.0');
     });
 
-    it('resolves latest on every call and reuses downloads by concrete version', async () => {
-      const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
-      const options = { wallet: mockWalletId, version: 'latest' } as const;
-      const first = { tag: 'v12.16.0', filename: 'first.zip', downloadUrl: 'https://example.com/first.zip' };
-      const next = { tag: 'v12.17.0', filename: 'next.zip', downloadUrl: 'https://example.com/next.zip' };
-      mockDownloadDir.mockImplementation((_walletId, version) => path.join(testDir, version));
-      mockGetGithubRelease
-        .mockResolvedValueOnce(first)
-        .mockResolvedValueOnce(first)
-        .mockResolvedValueOnce(first)
-        .mockResolvedValueOnce(next);
-      const legacy = path.join(testDir, 'latest');
-      fs.mkdirSync(legacy);
-      createStateFile(legacy, DOWNLOAD_STATE_FILES.success);
-
-      const firstPath = await downloader(options);
-      expect(firstPath).toBe(path.join(testDir, first.tag));
-      expect(await downloader(options)).toBe(firstPath);
-      expect(await downloader({ ...options, version: first.tag })).toBe(firstPath);
-      expect(await downloader({ ...options, version: '12.16.0' })).toBe(firstPath);
-      expect(await downloader({ ...options, version: '12.16.0' })).toBe(firstPath);
-      expect(await downloader(options)).toBe(path.join(testDir, next.tag));
-
-      expect(mockGetGithubRelease.mock.calls.map(([, version]) => version)).toEqual([
-        'latest',
-        'latest',
-        '12.16.0',
-        'latest',
-      ]);
-      expect(mockDownloadGithubRelease.mock.calls).toEqual([
-        [first.filename, first.downloadUrl, path.join(testDir, '12.16.0') + DOWNLOAD_CLAIM_SUFFIX],
-        [next.filename, next.downloadUrl, path.join(testDir, '12.17.0') + DOWNLOAD_CLAIM_SUFFIX],
-      ]);
-    });
-
     it('keeps distinct bare and prefixed release tags in separate installations', async () => {
       const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
       const bare = { tag: '3.50.0', filename: 'bare.zip', downloadUrl: 'https://example.com/bare.zip' };
       const prefixed = { tag: 'v3.50.0', filename: 'prefixed.zip', downloadUrl: 'https://example.com/prefixed.zip' };
-      mockGetGithubRelease.mockResolvedValueOnce(bare).mockResolvedValueOnce(prefixed).mockResolvedValueOnce(prefixed);
+      mockGetGithubRelease.mockResolvedValueOnce(bare).mockResolvedValueOnce(prefixed);
       mockDownloadDir.mockImplementation((_walletId, version) => path.join(testDir, version));
 
       const barePath = await downloader({ wallet: mockWalletId, version: bare.tag });
       const prefixedPath = await downloader({ wallet: mockWalletId, version: prefixed.tag });
       expect(barePath).not.toBe(prefixedPath);
-      expect(await downloader({ wallet: mockWalletId, version: 'latest' })).toBe(prefixedPath);
+      expect(await downloader({ wallet: mockWalletId, version: prefixed.tag })).toBe(prefixedPath);
       expect(await downloader({ wallet: mockWalletId, version: bare.tag })).toBe(barePath);
-      expect(mockGetGithubRelease).toHaveBeenCalledTimes(3);
+      expect(mockGetGithubRelease).toHaveBeenCalledTimes(2);
       expect(mockDownloadGithubRelease).toHaveBeenCalledTimes(2);
     });
 
-    it('preserves a cached dotted tag when an underscore tag is missing', async () => {
-      const { downloadDir: realDownloadDir } = await vi.importActual<typeof import('./file')>('./file');
-      mockDownloadDir.mockImplementation((walletId, tag) =>
-        path.join(testDir, path.basename(realDownloadDir(walletId, tag))),
-      );
-      const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
-      mockGetGithubRelease
-        .mockResolvedValueOnce({
-          tag: '13.56.0',
-          filename: 'wallet.zip',
-          downloadUrl: 'https://example.com/wallet.zip',
-        })
-        .mockRejectedValueOnce(new Error('Version 13_56_0 not found'));
-      const installed = await downloader({ wallet: mockWalletId, version: '13.56.0' });
-      await expect(downloader({ wallet: mockWalletId, version: '13_56_0' })).rejects.toThrow('not found');
-      expect(await downloader({ wallet: mockWalletId, version: '13.56.0' })).toBe(installed);
-      expect(mockGetGithubRelease).toHaveBeenCalledTimes(2);
-    });
-
-    it('shares a latest lookup between overlapping workers and refreshes on the next call', async () => {
-      const options = { wallet: mockWalletId, version: 'latest' } as const;
-      const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
-      mockDownloadDir.mockImplementation((_walletId, version) => path.join(testDir, version));
-      mockGetGithubRelease.mockResolvedValue({
-        tag: 'v3.50.0',
-        filename: 'wallet.zip',
-        downloadUrl: 'https://example.com/wallet.zip',
-      });
-
-      const paths = await Promise.all([downloader(options), downloader(options), downloader(options)]);
-      expect(new Set(paths).size).toBe(1);
-      expect(mockGetGithubRelease).toHaveBeenCalledTimes(1);
-      expect(await downloader(options)).toBe(paths[0]);
-      expect(mockGetGithubRelease).toHaveBeenCalledTimes(2);
-      expect(mockDownloadGithubRelease).toHaveBeenCalledTimes(1);
-    });
-
-    it('installs the resolved tag once for concurrent latest and bare-version requests', async () => {
+    it('installs the resolved tag once for concurrent prefixed and bare-version requests', async () => {
       const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
       mockDownloadDir.mockImplementation((_walletId, tag) => path.join(testDir, tag));
       mockGetGithubRelease.mockResolvedValue({
@@ -300,31 +224,30 @@ describe('createWalletDownloader', () => {
         downloadUrl: 'https://example.com/wallet.zip',
       });
       const paths = await Promise.all(
-        ['latest', '3.50.0'].map((version) => downloader({ wallet: mockWalletId, version })),
+        ['v3.50.0', '3.50.0'].map((version) => downloader({ wallet: mockWalletId, version })),
       );
       expect(paths).toEqual(Array(2).fill(path.join(testDir, 'v3.50.0')));
       expect(mockDownloadGithubRelease).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps a usable legacy pin when the latest asset download fails', async () => {
+    it('keeps a usable legacy pin when another pin’s asset download fails', async () => {
       const { downloadDir: realDownloadDir } = await vi.importActual<typeof import('./file')>('./file');
-      const walletDir = realDownloadDir(mockWalletId, '');
       mockDownloadDir.mockImplementation((wallet, tag, legacy) =>
-        path.join(testDir, path.relative(walletDir, realDownloadDir(wallet, tag, legacy))),
+        path.join(testDir, path.relative(os.tmpdir(), realDownloadDir(wallet, tag, legacy))),
       );
       const old = downloadDir(mockWalletId, mockVersion, true);
       fs.mkdirSync(old, { recursive: true });
       createStateFile(old, DOWNLOAD_STATE_FILES.success);
       createStateFile(old, 'manifest.json', JSON.stringify({ version: mockVersion }));
       mockGetGithubRelease.mockResolvedValue({
-        tag: mockVersion,
+        tag: '12.17.0',
         filename: 'wallet.zip',
         downloadUrl: 'https://example.com/wallet.zip',
       });
       mockDownloadGithubRelease.mockRejectedValueOnce(new Error('Download failed'));
       const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
 
-      await expect(downloader({ wallet: mockWalletId, version: 'latest' })).rejects.toThrow('Download failed');
+      await expect(downloader({ wallet: mockWalletId, version: '12.17.0' })).rejects.toThrow('Download failed');
       expect(await downloader({ wallet: mockWalletId, version: mockVersion })).toBe(old);
       expect(mockGetGithubRelease).toHaveBeenCalledTimes(1);
     });
@@ -620,18 +543,6 @@ describe('createWalletDownloader', () => {
   });
 
   describe('edge cases', () => {
-    it('should handle different wallet types', async () => {
-      const coinbaseDownloader = createWalletDownloader('coinbase', mockReleasesUrl, '3.123.0');
-      const options: OfficialOptions = {
-        wallet: 'coinbase',
-        version: '',
-      };
-
-      const result = await coinbaseDownloader(options);
-
-      expect(result).toBe(testDir);
-    });
-
     it('should handle non-string error objects', async () => {
       const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
       const options: OfficialOptions = {
