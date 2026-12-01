@@ -6,6 +6,7 @@ import {
   clickBackButton as metaMaskClickBackButton,
   openAccountMenu,
 } from '../src/wallets/metamask/actions/helpers';
+import { coinbasePortfolioTest as coinbaseTest } from './helpers/coinbasePortfolioTest';
 import { forCoinbase, forMetaMask } from './helpers/itForWallet';
 import { startRpc } from './helpers/rpcServer';
 import { testWithWallet as test } from './helpers/walletTest';
@@ -227,6 +228,50 @@ test.describe('when interacting with the wallet', () => {
 
     test('should return 0 token balance when token not found', async ({ wallet }) => {
       await expect(wallet.getTokenBalance('TKLBUCKS')).rejects.toThrowError(new Error('Token TKLBUCKS not found'));
+    });
+
+    coinbaseTest.describe('Coinbase portfolio tabs', () => {
+      coinbaseTest.skip(() => coinbaseTest.info().project.metadata.wallet !== 'coinbase', 'Coinbase portfolio tabs');
+
+      coinbaseTest('reads a symbol found only on Crypto', async ({ wallet, portfolio }) => {
+        await expect(wallet.page.getByTestId(/testnet-asset-item-.*-ST-DWT-cell-pressable$/)).toHaveCount(0);
+        expect(await wallet.getTokenBalance('ST-DWT')).toBe(1.25);
+        await expect(portfolio.crypto).toBeVisible();
+      });
+
+      coinbaseTest.describe('when both tabs list DWT', () => {
+        coinbaseTest.use({ cryptoSymbol: 'DWT' });
+
+        coinbaseTest('prefers the Crypto balance', async ({ wallet, portfolio }) => {
+          expect(await wallet.getTokenBalance('DWT')).toBe(1.25);
+          await expect(portfolio.crypto).toBeVisible();
+        });
+
+        coinbaseTest('cannot read a masked balance from the asset name', async ({ wallet, portfolio }) => {
+          const page = wallet.page;
+          const togglePrivacy = async (switchId: string): Promise<void> => {
+            await page.getByTestId('settings-navigation-link').click();
+            await page.getByTestId('display-setting-cell-pressable').click();
+            await page.getByTestId(switchId).click();
+            await page.getByTestId('portfolio-navigation-link').click();
+          };
+
+          await togglePrivacy('privacy-mode-switch');
+          try {
+            await page.getByTestId('portfolio-selector-nav-tabLabel--crypto').click();
+            await expect(portfolio.crypto.getByText('1 DWT', { exact: true })).toBeVisible();
+            await expect(portfolio.crypto.getByText('1.25 DWT', { exact: true })).toHaveCount(0);
+            await expect(wallet.getTokenBalance('DWT')).rejects.toThrow('Token DWT not found');
+          } finally {
+            await togglePrivacy('privacy-mode-switch-checked');
+          }
+        });
+      });
+
+      coinbaseTest('finds Testnet funds when a Crypto asset is named "1 DWT"', async ({ wallet, portfolio }) => {
+        expect(await wallet.getTokenBalance('DWT')).toBe(99);
+        await expect(portfolio.testnet).toBeVisible();
+      });
     });
   });
 
