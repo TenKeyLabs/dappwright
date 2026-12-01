@@ -4,7 +4,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it, MockedFunction, vi } from 'vitest';
+import { beforeEach, describe, expect, it, MockedFunction, vi } from 'vitest';
 import { OfficialOptions } from '../types';
 import { DOWNLOAD_CLAIM_SUFFIX, DOWNLOAD_CONFIG, DOWNLOAD_STATE_FILES } from './constants';
 import createWalletDownloader from './downloader';
@@ -47,13 +47,6 @@ describe('createWalletDownloader', () => {
   const mockReleasesUrl = 'https://api.github.com/repos/MetaMask/metamask-extension/releases';
   const mockRecommendedVersion = '12.16.0';
 
-  // Helper function to clean up test directory
-  const cleanupTestDir = (dir: string): void => {
-    if (fs.existsSync(dir)) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  };
-
   // Helper function to create state files
   const createStateFile = (dir: string, fileName: string, content = ''): void => {
     fs.writeFileSync(path.join(dir, fileName), content);
@@ -71,16 +64,15 @@ describe('createWalletDownloader', () => {
   };
 
   beforeEach(() => {
-    testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dappwright-downloader-'));
+    const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dappwright-downloader-'));
+    testDir = path.join(fixtureDir, 'download');
+    fs.mkdirSync(testDir);
     mockDownloadDir.mockReturnValue(testDir);
 
     // Reset all mocks
     vi.clearAllMocks();
-  });
 
-  afterEach(() => {
-    releaseClaim();
-    cleanupTestDir(testDir);
+    return () => fs.rmSync(fixtureDir, { recursive: true, force: true });
   });
 
   describe('version selection', () => {
@@ -398,7 +390,7 @@ describe('createWalletDownloader', () => {
         try {
           fs.chmodSync(errorFile, 0o644);
         } catch {
-          // File already gone; afterEach cleanup handles the rest
+          // The fixture teardown removes any remaining files.
         }
       }
     });
@@ -529,9 +521,6 @@ describe('createWalletDownloader', () => {
       await downloader(options);
 
       expect(fs.existsSync(nonExistentDir)).toBe(true);
-
-      // Cleanup the created directory
-      cleanupTestDir(nonExistentDir);
     });
 
     it('should cleanup temporary files on success', async () => {

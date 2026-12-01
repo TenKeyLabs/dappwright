@@ -48,6 +48,9 @@ jobs:
       - name: Build
         run: pnpm run build
 
+      - name: Unit tests
+        run: pnpm run test:unit:run
+
       - name: Import packed CommonJS and ESM entry points
         run: |
           consumer=$(mktemp -d)
