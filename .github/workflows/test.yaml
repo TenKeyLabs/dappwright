@@ -48,6 +48,16 @@ jobs:
       - name: Build
         run: pnpm run build
 
+      - name: Import packed CommonJS and ESM entry points
+        run: |
+          consumer=$(mktemp -d)
+          npm pack --pack-destination "$consumer"
+          cd "$consumer"
+          npm install --omit=dev --ignore-scripts --no-audit --no-fund ./*.tgz
+          node -e "require('node:assert/strict').throws(() => require.resolve('@playwright/test'), { code: 'MODULE_NOT_FOUND' })"
+          node -e "require('@tenkeylabs/dappwright')"
+          node --input-type=module -e "import '@tenkeylabs/dappwright'"
+
   integration:
     runs-on: ubuntu-latest
     container:
