@@ -1,26 +1,37 @@
 async function start() {
-  const provider = new ethers.BrowserProvider(window.ethereum, 'any');
-  let counterContract;
-  let accounts = await provider.listAccounts();
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const showMotionPreference = () => {
+    document.querySelector('#motion-preference').textContent = motionPreference.matches ? 'Reduce' : 'No preference';
+  };
+  showMotionPreference();
+  motionPreference.addEventListener('change', showMotionPreference);
 
-  window.ethereum.on('chainChanged', function (chainId) {
-    const switchNetwork = document.createElement('div');
-    switchNetwork.id = 'switchNetwork';
-    switchNetwork.textContent = `switchNetwork - ${parseInt(chainId, 16)}`;
-    document.body.appendChild(switchNetwork);
-  });
+  const provider = new ethers.BrowserProvider(window.ethereum, 'any');
+  let accounts;
+
+  const accountOutput = document.querySelector('#account');
+  const chainIdOutput = document.querySelector('#chain-id');
+  const showAccounts = (addresses) => {
+    accounts = addresses;
+    accountOutput.textContent = addresses[0] ?? 'Not connected';
+  };
+  const showChainId = (chainId) => {
+    chainIdOutput.textContent = BigInt(chainId).toString();
+  };
+  window.ethereum.on('accountsChanged', showAccounts);
+  window.ethereum.on('chainChanged', showChainId);
+  const [initialAccounts, initialChainId] = await Promise.all([
+    ethereum.request({ method: 'eth_accounts' }),
+    ethereum.request({ method: 'eth_chainId' }),
+  ]);
+  // An event during the initial reads already has the newer value.
+  if (!accounts) showAccounts(initialAccounts);
+  if (!chainIdOutput.textContent) showChainId(initialChainId);
 
   const connectButton = document.querySelector('.connect-button');
   connectButton.addEventListener('click', async function () {
     try {
-      accounts = await ethereum.request({
-        method: 'eth_requestAccounts',
-      });
-      counterContract = new ethers.Contract(
-        ContractInfo.address,
-        ContractInfo.abi,
-        await provider.getSigner(accounts[0]),
-      );
+      showAccounts(await ethereum.request({ method: 'eth_requestAccounts' }));
     } catch {
       const connectRejected = document.createElement('div');
       connectRejected.id = 'connect-rejected';
@@ -37,9 +48,7 @@ async function start() {
 
   const personalSign = async function (message, signedMessageId = 'signedIn', signedMessage = 'signed in') {
     try {
-      accounts = await ethereum.request({
-        method: 'eth_requestAccounts',
-      });
+      showAccounts(await ethereum.request({ method: 'eth_requestAccounts' }));
       const from = accounts[0];
       await ethereum.request({
         method: 'personal_sign',
@@ -113,9 +122,15 @@ async function start() {
     });
   });
 
+  const increaseCounter = async () => {
+    const signer = await provider.getSigner(accounts[0]);
+    const counterContract = new ethers.Contract(ContractInfo.address, ContractInfo.abi, signer);
+    await counterContract.increase();
+  };
+
   const increaseButton = document.querySelector('.increase-button');
   increaseButton.addEventListener('click', async function () {
-    await counterContract.increase({ from: accounts[0] });
+    await increaseCounter();
     const increase = document.createElement('div');
     increase.id = 'increased';
     increase.textContent = 'increased';
@@ -124,7 +139,7 @@ async function start() {
 
   const increaseFeesButton = document.querySelector('.increase-fees-button');
   increaseFeesButton.addEventListener('click', async function () {
-    await counterContract.increase({ from: accounts[0] });
+    await increaseCounter();
     const increaseFees = document.createElement('div');
     increaseFees.id = 'increasedFees';
     increaseFees.textContent = 'increasedFees';

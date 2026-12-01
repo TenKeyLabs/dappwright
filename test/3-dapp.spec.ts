@@ -1,6 +1,28 @@
-import { CoinbaseWallet, MetaMaskWallet } from '../src';
+import { expect, type Page } from '@playwright/test';
+import { CoinbaseWallet, type Dappwright, MetaMaskWallet } from '../src';
+import { isPopup } from '../src/helpers/actions';
 import { forCoinbase, forMetaMask } from './helpers/itForWallet';
 import { testWithWallet as test, useProjectAccount } from './helpers/walletTest';
+
+const watchForWalletPopup = (wallet: Dappwright): (() => boolean) => {
+  const context = wallet.page.context();
+  const existingPages = new Set(context.pages());
+  return () => context.pages().some((page) => !existingPages.has(page) && isPopup(wallet.page, page));
+};
+
+const switchTestNetwork = async (page: Page, wallet: Dappwright, network: 'live' | 'local'): Promise<void> => {
+  const chainId = page.getByLabel('Chain ID');
+  const target = network === 'local' ? '31337' : '11155111';
+  if ((await chainId.innerText()) === target) return;
+
+  const popupOpened = watchForWalletPopup(wallet);
+  await page.click(`.switch-network-${network}-test-button`);
+  if (wallet instanceof MetaMaskWallet) {
+    await expect.poll(async () => popupOpened() || (await chainId.innerText()) === target).toBe(true);
+    if (popupOpened()) await wallet.confirmNetworkSwitch();
+  }
+  await expect(chainId).toHaveText(target);
+};
 
 // These are the only tests that transact, so make sure the wallet is back on the account this
 // project owns - earlier specs share the same worker and move the wallet around
@@ -74,14 +96,8 @@ test.describe('when interacting with dapps', () => {
   });
 
   test('should be able to switch networks', async ({ wallet, page }) => {
-    await page.click('.switch-network-live-test-button');
-
-    await forMetaMask(wallet, async () => {
-      await wallet.confirmNetworkSwitch();
-    });
-
-    await page.waitForSelector('#switchNetwork');
-    await page.click('.switch-network-local-test-button');
+    await switchTestNetwork(page, wallet, 'live');
+    await switchTestNetwork(page, wallet, 'local');
   });
 
   test('should be able to sign messages', async ({ wallet, page }) => {
@@ -92,10 +108,30 @@ test.describe('when interacting with dapps', () => {
   });
 
   test.describe('when confirming a transaction', () => {
-    test.beforeEach(async ({ page }) => {
-      await page.click('.connect-button');
-      await page.waitForSelector('#connected');
-      await page.click('.switch-network-local-test-button');
+    test.beforeEach(async ({ page, wallet }) => {
+      const account = page.getByLabel('Account', { exact: true });
+      const connect = page.locator('.connect-button');
+      if ((await account.innerText()) === 'Not connected') {
+        const popupOpened = watchForWalletPopup(wallet);
+        let requested = false;
+        await expect
+          .poll(
+            async () => {
+              if (requested && (popupOpened() || (await account.innerText()) !== 'Not connected')) return true;
+              // Coinbase can drop Connect while loading its blocklists on the first visit.
+              if (!requested || wallet instanceof CoinbaseWallet) {
+                await connect.click();
+                requested = true;
+              }
+              return false;
+            },
+            { intervals: [1000], timeout: test.info().timeout, message: 'The wallet responds to Connect' },
+          )
+          .toBe(true);
+        if (popupOpened()) await wallet.approve();
+      }
+      await expect(account).toHaveText(/^0x[0-9a-f]{40}$/i);
+      await switchTestNetwork(page, wallet, 'local');
     });
 
     test('should be able to reject', async ({ wallet, page }) => {
