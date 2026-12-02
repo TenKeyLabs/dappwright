@@ -111,7 +111,11 @@ async function withClaim<T>(
     if (claimDownload(paths)) {
       const heartbeat = startClaimHeartbeat(paths);
       try {
-        return readCached() ?? (await produce());
+        // The previous holder may have finished since the loop checked.
+        const completed = readCached();
+        if (completed !== undefined) return completed;
+        deleteFileIfExists(paths.errorFile);
+        return await produce();
       } catch (error) {
         handleDownloadError(paths, error);
         throw error;
@@ -179,8 +183,6 @@ function claimDownload(paths: DownloadStatePaths): boolean {
     return false;
   }
 
-  // Clear the previous attempt's failure before any waiter can observe it
-  deleteFileIfExists(paths.errorFile);
   return true;
 }
 

@@ -612,6 +612,30 @@ describe('createWalletDownloader', () => {
       expect(result2).toBe(testDir);
     }, 11000);
 
+    it('should preserve a download completed just before claim acquisition', async ({ onTestFinished }) => {
+      const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
+      const manifest = '{"name":"cached wallet"}';
+      holdClaim();
+
+      const mkdirSync = fs.mkdirSync;
+      const mkdir = vi.spyOn(fs, 'mkdirSync').mockImplementation((dir, options) => {
+        if (dir === claimDir()) {
+          // Finish the other worker's download just before the atomic claim attempt.
+          createStateFile(testDir, 'manifest.json', manifest);
+          createStateFile(testDir, DOWNLOAD_STATE_FILES.success, mockVersion);
+          releaseClaim();
+        }
+        return mkdirSync(dir, options);
+      });
+      onTestFinished(() => mkdir.mockRestore());
+
+      expect(await downloader(options)).toBe(testDir);
+      expect(fs.readFileSync(path.join(testDir, 'manifest.json'), 'utf8')).toBe(manifest);
+      expect(fs.existsSync(path.join(testDir, DOWNLOAD_STATE_FILES.success))).toBe(true);
+      expect(mockGetGithubRelease).not.toHaveBeenCalled();
+      expect(fs.existsSync(claimDir())).toBe(false);
+    });
+
     it('should download exactly once regardless of which worker gets there first', async () => {
       const downloaders = Array.from({ length: 5 }, () =>
         createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion),
