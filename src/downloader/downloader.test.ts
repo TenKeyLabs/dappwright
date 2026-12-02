@@ -84,37 +84,7 @@ describe('createWalletDownloader', () => {
   });
 
   describe('version selection', () => {
-    it.each([
-      ['metamask', '13.56.0'],
-      ['coinbase', '3.151.0'],
-    ] as const)('uses the recommended pin when %s has no explicit version', async (wallet, pin) => {
-      const downloader = createWalletDownloader(wallet, mockReleasesUrl, pin);
-      mockGetGithubRelease.mockResolvedValue({
-        tag: pin,
-        filename: 'wallet.zip',
-        downloadUrl: 'https://example.com/wallet.zip',
-      });
-
-      expect(await downloader({ wallet })).toBe(testDir);
-      expect(await downloader({ wallet, version: pin })).toBe(testDir);
-      expect(mockGetGithubRelease.mock.calls).toEqual([[mockReleasesUrl, pin]]);
-      expect(mockDownloadGithubRelease).toHaveBeenCalledTimes(1);
-    });
-
-    it.each(['latest', '', ' ', '*', '13.x', '^13.56.0', 'stable'])(
-      'rejects %j before touching the cache or GitHub',
-      async (version) => {
-        const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
-        await expect(downloader({ wallet: mockWalletId, version })).rejects.toThrow(
-          'Expected a pinned metamask version',
-        );
-        expect(mockDownloadDir).not.toHaveBeenCalled();
-        expect(mockGetGithubRelease).not.toHaveBeenCalled();
-      },
-    );
-
-    it('honors an explicit prerelease pin', async () => {
-      const tag = 'v12.23.0-rc.1';
+    it.each(['v12.23.0-rc.1', 'release-candidate'])('honors the explicit release tag %s', async (tag) => {
       const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
       mockGetGithubRelease.mockResolvedValue({
         tag,
@@ -199,6 +169,41 @@ describe('createWalletDownloader', () => {
       expect(fs.readFileSync(path.join(testDir, DOWNLOAD_STATE_FILES.success), 'utf8')).toBe('v3.50.0');
     });
 
+    it('resolves latest on every call and reuses downloads by concrete version', async () => {
+      const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
+      const options = { wallet: mockWalletId, version: 'latest' } as const;
+      const first = { tag: 'v12.16.0', filename: 'first.zip', downloadUrl: 'https://example.com/first.zip' };
+      const next = { tag: 'v12.17.0', filename: 'next.zip', downloadUrl: 'https://example.com/next.zip' };
+      mockDownloadDir.mockImplementation((_walletId, version) => path.join(testDir, version));
+      mockGetGithubRelease
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(next);
+      const legacy = path.join(testDir, 'latest');
+      fs.mkdirSync(legacy);
+      createStateFile(legacy, DOWNLOAD_STATE_FILES.success);
+
+      const firstPath = await downloader(options);
+      expect(firstPath).toBe(path.join(testDir, first.tag));
+      expect(await downloader(options)).toBe(firstPath);
+      expect(await downloader({ ...options, version: first.tag })).toBe(firstPath);
+      expect(await downloader({ ...options, version: '12.16.0' })).toBe(firstPath);
+      expect(await downloader({ ...options, version: '12.16.0' })).toBe(firstPath);
+      expect(await downloader(options)).toBe(path.join(testDir, next.tag));
+
+      expect(mockGetGithubRelease.mock.calls.map(([, version]) => version)).toEqual([
+        'latest',
+        'latest',
+        '12.16.0',
+        'latest',
+      ]);
+      expect(mockDownloadGithubRelease.mock.calls).toEqual([
+        [first.filename, first.downloadUrl, path.join(testDir, '12.16.0') + DOWNLOAD_CLAIM_SUFFIX],
+        [next.filename, next.downloadUrl, path.join(testDir, '12.17.0') + DOWNLOAD_CLAIM_SUFFIX],
+      ]);
+    });
+
     it('keeps distinct bare and prefixed release tags in separate installations', async () => {
       const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
       const bare = { tag: '3.50.0', filename: 'bare.zip', downloadUrl: 'https://example.com/bare.zip' };
@@ -215,7 +220,25 @@ describe('createWalletDownloader', () => {
       expect(mockDownloadGithubRelease).toHaveBeenCalledTimes(2);
     });
 
-    it('installs the resolved tag once for concurrent prefixed and bare-version requests', async () => {
+    it('shares a latest lookup between overlapping workers and refreshes on the next call', async () => {
+      const options = { wallet: mockWalletId, version: 'latest' } as const;
+      const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
+      mockDownloadDir.mockImplementation((_walletId, version) => path.join(testDir, version));
+      mockGetGithubRelease.mockResolvedValue({
+        tag: 'v3.50.0',
+        filename: 'wallet.zip',
+        downloadUrl: 'https://example.com/wallet.zip',
+      });
+
+      const paths = await Promise.all([downloader(options), downloader(options), downloader(options)]);
+      expect(new Set(paths).size).toBe(1);
+      expect(mockGetGithubRelease).toHaveBeenCalledTimes(1);
+      expect(await downloader(options)).toBe(paths[0]);
+      expect(mockGetGithubRelease).toHaveBeenCalledTimes(2);
+      expect(mockDownloadGithubRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('installs the resolved tag once for overlapping latest, prefixed, and bare-version requests', async () => {
       const downloader = createWalletDownloader(mockWalletId, mockReleasesUrl, mockRecommendedVersion);
       mockDownloadDir.mockImplementation((_walletId, tag) => path.join(testDir, tag));
       mockGetGithubRelease.mockResolvedValue({
@@ -224,9 +247,9 @@ describe('createWalletDownloader', () => {
         downloadUrl: 'https://example.com/wallet.zip',
       });
       const paths = await Promise.all(
-        ['v3.50.0', '3.50.0'].map((version) => downloader({ wallet: mockWalletId, version })),
+        ['latest', 'v3.50.0', '3.50.0'].map((version) => downloader({ wallet: mockWalletId, version })),
       );
-      expect(paths).toEqual(Array(2).fill(path.join(testDir, 'v3.50.0')));
+      expect(paths).toEqual(Array(3).fill(path.join(testDir, 'v3.50.0')));
       expect(mockDownloadGithubRelease).toHaveBeenCalledTimes(1);
     });
 

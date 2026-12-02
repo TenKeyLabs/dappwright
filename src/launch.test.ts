@@ -15,6 +15,25 @@ const options = { wallet: CoinbaseWallet.id, version: CoinbaseWallet.recommended
 
 afterEach(() => vi.restoreAllMocks());
 
+it('reports an incompatible local wallet key before starting Chromium', async () => {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dappwright-local-wallet-'));
+  try {
+    const source = JSON.stringify({ name: 'Local wallet', version: '1.0' });
+    await fs.promises.writeFile(path.join(tempDir, 'manifest.json'), source);
+    vi.spyOn(CoinbaseWallet, 'download').mockResolvedValue(tempDir);
+    const start = vi
+      .spyOn(playwright.chromium, 'launchPersistentContext')
+      .mockRejectedValue(new Error('unexpected launch'));
+    await expect(launcher.launchBrowser(CoinbaseWallet, tempDir, { ...options, version: '' })).rejects.toThrow(
+      'Set "key"',
+    );
+    expect(start).not.toHaveBeenCalled();
+    expect(await fs.promises.readFile(path.join(tempDir, 'manifest.json'), 'utf8')).toBe(source);
+  } finally {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }
+});
+
 it('preserves the initialization error and keeps the profile until Chromium shuts down', async () => {
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dappwright-launch-test-'));
   try {

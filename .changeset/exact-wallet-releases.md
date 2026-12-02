@@ -1,5 +1,5 @@
 ---
-'@tenkeylabs/dappwright': major
+'@tenkeylabs/dappwright': patch
 ---
 
-Wallet downloads use exact release versions, including historical releases. If you used `version: 'latest'`, omit `version` to use the wallet version pinned by dAppwright, or pass a concrete version to keep your own pin. An empty version now raises an error. Omitting the version previously selected an unversioned local build.
+Resolve pinned wallet versions by exact GitHub release tag, including historical releases. Launches using `version: 'latest'` check for a new compatible release and reuse the download cached for the resolved tag.

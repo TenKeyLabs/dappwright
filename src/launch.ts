@@ -3,6 +3,7 @@ import os from 'os';
 import * as path from 'path';
 import playwright, { BrowserContext } from 'playwright-core';
 
+import { EXTENSION_PUB_KEY } from './downloader/constants';
 import { DappwrightLaunchResponse, OfficialOptions } from './types';
 import { closeWalletSetupPopup, getWallet, getWalletType, reduceWalletMotion, WalletTypes } from './wallets/wallets';
 
@@ -87,6 +88,7 @@ export async function launchBrowser(
   options: OfficialOptions,
 ): Promise<BrowserContext> {
   const extensionPath = await wallet.download(options);
+  if (!options.version) await checkLocalWalletKey(extensionPath);
   const extensionList = [extensionPath].concat(options.additionalExtensions || []);
   const browserArgs = [
     `--disable-extensions-except=${extensionList.join(',')}`,
@@ -108,4 +110,23 @@ export async function launchBrowser(
     headless: false,
     args: browserArgs,
   });
+}
+
+async function checkLocalWalletKey(extensionPath: string): Promise<void> {
+  const manifestPath = path.join(extensionPath, 'manifest.json');
+  const source = await fs.promises.readFile(manifestPath, 'utf8');
+  let manifest: { key?: string };
+  try {
+    manifest = JSON.parse(source);
+  } catch {
+    // Chromium also accepts manifest syntax outside strict JSON. Let it load those local builds itself.
+    return;
+  }
+  const key =
+    typeof manifest?.key === 'string'
+      ? manifest.key.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, '')
+      : '';
+  if (key !== EXTENSION_PUB_KEY) {
+    throw new Error(`Set "key" in ${manifestPath} to "${EXTENSION_PUB_KEY}" so dAppwright can find the local wallet.`);
+  }
 }

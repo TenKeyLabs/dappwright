@@ -16,7 +16,7 @@ $ yarn add @tenkeylabs/dappwright
 
 ## Usage
 
-Each dAppwright release pins a recommended version for MetaMask and Coinbase Wallet. Omit `version` to use that pin, or pass a concrete version such as `'12.16.0'` to target a specific release.
+For reproducible runs, pass the selected wallet’s `recommendedVersion` or an exact release tag. To follow new releases, pass `version: 'latest'`. Each launch checks GitHub and reuses the installed wallet if the resolved tag is already cached.
 
 ### Quick setup with Hardhat
 

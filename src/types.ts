@@ -15,8 +15,8 @@ export type DappwrightConfig = Partial<{
 
 export type OfficialOptions = DappwrightBrowserLaunchArgumentOptions & {
   wallet: WalletIdOptions;
-  /** Exact wallet release version. Defaults to the selected wallet's recommendedVersion. */
-  version?: string;
+  /** A release tag, 'latest' for the newest compatible release, or '' for a local build. */
+  version: 'latest' | string;
   headless?: boolean;
   additionalExtensions?: string[];
 };

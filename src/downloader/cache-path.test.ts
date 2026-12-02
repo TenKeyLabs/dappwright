@@ -34,7 +34,7 @@ describe('wallet cache paths', () => {
     fs.writeFileSync(sentinel, 'keep');
 
     for (const version of [outside, path.relative(walletDir, outside)]) {
-      await expect(MetaMaskWallet.download({ wallet: 'metamask', version })).rejects.toThrow('Expected a pinned');
+      await expect(MetaMaskWallet.download({ wallet: 'metamask', version })).rejects.toThrow('Invalid wallet version');
     }
 
     expect(fs.readFileSync(sentinel, 'utf8')).toBe('keep');
@@ -61,11 +61,9 @@ describe('wallet cache paths', () => {
     await expect(MetaMaskWallet.download({ wallet: 'metamask', version })).resolves.toBe(cached);
   });
 
-  it.each(['', 'latest'])('rejects the unpinned version %j even with a cached success marker', async (version) => {
-    const cached = path.join(walletDir, version);
-    fs.mkdirSync(cached, { recursive: true });
-    fs.writeFileSync(path.join(cached, DOWNLOAD_STATE_FILES.success), '');
-    await expect(MetaMaskWallet.download({ wallet: 'metamask', version })).rejects.toThrow('Expected a pinned');
+  it.each(['', undefined])('uses the local wallet directory for version %j', async (version) => {
+    await expect(MetaMaskWallet.download({ wallet: 'metamask', version })).resolves.toBe(walletDir);
+    expect(fs.readdirSync(tempDir)).toEqual([]);
     expect(getGithubRelease).not.toHaveBeenCalled();
   });
 });

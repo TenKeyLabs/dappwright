@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -29,42 +30,46 @@ interface DownloadStatePaths {
  */
 const createWalletDownloader = (walletId: WalletIdOptions, releasesUrl: string, recommendedVersion: string) => {
   return async (options: OfficialOptions): Promise<string> => {
-    const { version = recommendedVersion } = options;
+    const { version = '' } = options;
     return downloadWalletExtension(walletId, version, releasesUrl, recommendedVersion);
   };
 };
 
 async function downloadWalletExtension(
   walletId: WalletIdOptions,
-  tag: string,
+  version: string,
   releasesUrl: string,
   recommendedVersion: string,
 ): Promise<string> {
-  // Both wallets publish dotted versions, optionally prefixed with v or followed by a release suffix.
-  if (typeof tag !== 'string' || !/^v?\d+(?:\.\d+)+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(tag)) {
-    throw new Error(`Expected a pinned ${walletId} version. Omit version to use ${recommendedVersion}.`);
+  if (version === '') {
+    // eslint-disable-next-line no-console
+    console.info(`Running tests on local ${walletId} build`);
+    return downloadDir(walletId, '');
   }
 
+  const latestRelease = version === 'latest' ? await resolveLatestRelease(walletId, releasesUrl) : undefined;
+  const tag = latestRelease?.tag ?? version;
   // Both spellings must finish resolving under the same claim. Only the selected tag
   // owns an installation, and a fallback pin records which installation it uses.
-  const claimRoot = downloadDir(walletId, tag.replace(/^v(?=\d)/, ''));
-  const paths = createDownloadStatePaths(downloadDir(walletId, tag), claimRoot);
+  const rootDir = downloadDir(walletId, tag);
+  const claimRoot = /^v\d/.test(tag) ? downloadDir(walletId, tag.slice(1)) : rootDir;
+  const paths = createDownloadStatePaths(rootDir, claimRoot);
   const alternate = alternateVersionTag(tag);
-  const alternatePaths = createDownloadStatePaths(downloadDir(walletId, alternate), claimRoot);
-  const legacyDir = downloadDir(walletId, tag, true);
+  const alternatePaths = alternate && createDownloadStatePaths(downloadDir(walletId, alternate), claimRoot);
+  const legacyDir = !latestRelease && downloadDir(walletId, tag, true);
   const aliasFile = path.join(paths.rootDir, '.uses-alternate-tag');
   const cachedInstall = (): string | undefined => {
     if (isDownloadComplete(paths, tag)) return paths.rootDir;
-    if (fs.existsSync(aliasFile) && isDownloadComplete(alternatePaths, alternate)) {
+    if (!latestRelease && alternatePaths && fs.existsSync(aliasFile) && isDownloadComplete(alternatePaths, alternate)) {
       return alternatePaths.rootDir;
     }
-    if (isLegacyPinCached(legacyDir, tag)) return legacyDir;
+    if (legacyDir && isLegacyPinCached(legacyDir, tag)) return legacyDir;
   };
 
   return withClaim(walletId, paths, cachedInstall, async () => {
-    printVersion(walletId, tag, recommendedVersion);
-    deleteFileIfExists(alternatePaths.errorFile);
-    const release = await getGithubRelease(releasesUrl, tag);
+    printVersion(walletId, version, recommendedVersion);
+    if (alternatePaths) deleteFileIfExists(alternatePaths.errorFile);
+    const release = latestRelease ?? (await getGithubRelease(releasesUrl, version));
     const target = release.tag === alternate ? alternatePaths : paths;
     if (!isDownloadComplete(target, release.tag)) await performDownload(walletId, release, target);
     if (target !== paths) {
@@ -75,12 +80,31 @@ async function downloadWalletExtension(
   });
 }
 
-async function withClaim(
+async function resolveLatestRelease(walletId: WalletIdOptions, releasesUrl: string): Promise<GithubRelease> {
+  const paths = createDownloadStatePaths(path.join(downloadDir(walletId, ''), '.latest-release'));
+  const previous = readMarker(paths.successFile);
+  // Only a lookup completed after this call started can satisfy it. Overlapping workers share
+  // that result even when the tag is unchanged, while later launches must check GitHub again.
+  const refreshed = (): GithubRelease | undefined => {
+    const snapshot = readMarker(paths.successFile);
+    if (snapshot && snapshot !== previous) return JSON.parse(snapshot).release;
+  };
+  return withClaim(walletId, paths, refreshed, async () => {
+    const release = await getGithubRelease(releasesUrl, 'latest');
+    const tempFile = path.join(paths.claimDir, 'release.json');
+    fs.writeFileSync(tempFile, JSON.stringify({ generation: randomUUID(), release }));
+    ensureRootDirExists(paths.rootDir);
+    fs.renameSync(tempFile, paths.successFile);
+    return release;
+  });
+}
+
+async function withClaim<T>(
   walletId: WalletIdOptions,
   paths: DownloadStatePaths,
-  readCached: () => string | undefined,
-  produce: () => Promise<string>,
-): Promise<string> {
+  readCached: () => T | undefined,
+  produce: () => Promise<T>,
+): Promise<T> {
   while (true) {
     const cached = readCached();
     if (cached !== undefined) return cached;
@@ -129,7 +153,7 @@ async function performDownload(
 /**
  * Create download state paths for a given directory
  */
-function createDownloadStatePaths(downloadPath: string, claimRoot: string): DownloadStatePaths {
+function createDownloadStatePaths(downloadPath: string, claimRoot = downloadPath): DownloadStatePaths {
   return {
     rootDir: downloadPath,
     // Sits beside the download rather than inside it, since preparing the root wipes it
@@ -208,11 +232,14 @@ function startClaimHeartbeat(paths: DownloadStatePaths): NodeJS.Timeout {
  * Check if download completed successfully
  */
 function isDownloadComplete(paths: DownloadStatePaths, tag: string): boolean {
+  return readMarker(paths.successFile) === tag;
+}
+
+function readMarker(file: string): string | undefined {
   try {
-    return fs.readFileSync(paths.successFile, 'utf8') === tag;
+    return fs.readFileSync(file, 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return false;
   }
 }
 

@@ -6,11 +6,12 @@ import path from 'path';
 import { WalletIdOptions } from '../wallets/wallets';
 import { EXTENSION_PUB_KEY } from './constants';
 
-export const downloadDir = (walletId: WalletIdOptions, version: string, legacy = false): string => {
+export const downloadDir = (walletId: WalletIdOptions, version = '', legacy = false): string => {
+  const walletDir = path.resolve(os.tmpdir(), 'dappwright', walletId);
+  if (version === '') return walletDir;
   if (typeof version !== 'string' || !/^[a-z0-9][a-z0-9._+-]*$/i.test(version)) {
     throw new Error('Invalid wallet version: expected a release tag without path components');
   }
-  const walletDir = path.resolve(os.tmpdir(), 'dappwright', walletId);
   // Read existing version-like directories using their original spelling. Only numeric
   // tags use that layout for new installs to avoid underscore and filesystem case collisions.
   const readable = legacy || /^v?\d+(?:\.\d+)*$/.test(version);

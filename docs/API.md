@@ -34,13 +34,15 @@ For additional information read root [readme](../README.md)
 ```typescript
 interface OfficialOptions {
   wallet: 'metamask' | 'coinbase';
-  version?: string;
+  version: string;
   headless?: boolean;
   additionalExtensions?: string[];
 }
 ```
 
-Omit `version` to use the selected wallet’s `recommendedVersion` from your installed dAppwright package. To pin a different release, pass its exact version, such as `'12.16.0'` or `'v12.16.0'`. The result contains the wallet and its Playwright browser context.
+Set `version` to the selected wallet’s `recommendedVersion` or an exact release tag, such as `'v12.16.0'` for MetaMask. Set it to `'latest'` to check GitHub for the newest compatible Chrome release at launch. An empty string selects a local build, as does omitting the option in JavaScript. The result contains the wallet and its Playwright browser context.
+
+For a local build, set the manifest’s `key` to dAppwright’s `EXTENSION_PUB_KEY` so it opens with the wallet extension ID dAppwright uses. [Extension constants](../src/downloader/constants.ts)
 
 <a name="setup"></a>
 
@@ -62,7 +64,7 @@ type Step = (page: Page, options?: Options) => void;
 
 ## `dappwright.bootstrap(browserName: string, options: OfficialOptions & WalletOptions): Promise<[Dappwright, Page, BrowserContext]>`
 
-`bootstrap` uses the same pinned wallet version as `launch`, runs wallet setup, and returns the wallet, its page, and the browser context.
+`bootstrap` accepts the same wallet version options as `launch`, runs wallet setup, and returns the wallet, its page, and the browser context.
 
 <a name="getMetamask"></a>
 

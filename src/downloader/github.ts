@@ -22,8 +22,9 @@ export type GithubReleaseResponse = {
 export const isChromeReleaseAsset = (name: string): boolean =>
   name.includes('chrome') && name.endsWith('.zip') && !name.includes('flask');
 
-export function alternateVersionTag(tag: string): string {
-  return tag.startsWith('v') ? tag.slice(1) : `v${tag}`;
+export function alternateVersionTag(tag: string): string | undefined {
+  if (/^\d/.test(tag)) return `v${tag}`;
+  if (/^v\d/.test(tag)) return tag.slice(1);
 }
 
 export async function getGithubRelease(releasesUrl: string, version: string): Promise<GithubRelease> {
@@ -32,19 +33,30 @@ export async function getGithubRelease(releasesUrl: string, version: string): Pr
   if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
 
   // MetaMask tags versions with a leading v, while Coinbase uses the bare version.
-  for (const tag of [version, alternateVersionTag(version)]) {
+  const tags = version === 'latest' ? [null] : [version];
+  const alternate = alternateVersionTag(version);
+  if (alternate) tags.push(alternate);
+  for (const tag of tags) {
     const url = new URL(releasesUrl);
-    url.pathname += `/tags/${encodeURIComponent(tag)}`;
+    const perPage = 100;
+    if (tag === null) url.searchParams.set('per_page', String(perPage));
+    else url.pathname += `/tags/${encodeURIComponent(tag)}`;
 
-    const { status, body } = await requestText(url, headers);
-    if (status === 404) continue;
-    if (status !== 200) {
-      throw new Error(`GitHub release lookup failed for ${url} (HTTP ${status}): ${body}`);
+    for (let page = 1; ; page++) {
+      const { status, body } = await requestText(url, headers);
+      if (tag !== null && status === 404) break;
+      if (status !== 200) {
+        throw new Error(`GitHub release lookup failed for ${url} (HTTP ${status}): ${body}`);
+      }
+      const data: GithubReleaseResponse | GithubReleaseResponse[] = JSON.parse(body);
+      for (const release of Array.isArray(data) ? data : [data]) {
+        if (release.draft || !release.tag_name || (tag !== null && release.tag_name !== tag)) continue;
+        const asset = release.assets.find(({ name }) => isChromeReleaseAsset(name));
+        if (asset) return { downloadUrl: asset.browser_download_url, filename: asset.name, tag: release.tag_name };
+      }
+      if (tag !== null || !Array.isArray(data) || data.length < perPage) break;
+      url.searchParams.set('page', String(page + 1));
     }
-    const release: GithubReleaseResponse = JSON.parse(body);
-    if (release.draft || release.tag_name !== tag) continue;
-    const asset = release.assets.find(({ name }) => isChromeReleaseAsset(name));
-    if (asset) return { downloadUrl: asset.browser_download_url, filename: asset.name, tag: release.tag_name };
   }
   throw new Error(`Version ${version} not found!`);
 }

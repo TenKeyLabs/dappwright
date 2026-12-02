@@ -130,4 +130,28 @@ describe('exact tag selection', () => {
     vi.mocked(requests.requestText).mockResolvedValue(json({ ...release('3.50.0'), draft: true }));
     await expect(getGithubRelease(url, '3.50.0')).rejects.toThrow('Version 3.50.0 not found');
   });
+
+  it('resolves latest to the first published release with a compatible Chrome zip', async () => {
+    vi.mocked(requests.requestText).mockResolvedValue(
+      json([
+        { ...release('4.0.0'), draft: true },
+        release('3.2.0', 'wallet-firefox.zip'),
+        release('3.1.0'),
+        release('3.0.0'),
+      ]),
+    );
+    await expect(getGithubRelease(url, 'latest')).resolves.toMatchObject({ tag: '3.1.0' });
+    expect(requests.requestText).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(requests.requestText).mock.calls[0][0].toString()).toBe(`${url}?per_page=100`);
+  });
+
+  it('continues to the next page when the newest compatible Chrome ZIP is older', async () => {
+    vi.mocked(requests.requestText).mockImplementation(async (input) => {
+      if (String(input) === `${url}?per_page=100`) return json(Array(100).fill(release('4.0.0', 'firefox.zip')));
+      if (String(input) === `${url}?per_page=100&page=2`) return json([release('3.50.0')]);
+      throw new Error('Unexpected release lookup');
+    });
+    await expect(getGithubRelease(url, 'latest')).resolves.toMatchObject({ tag: '3.50.0' });
+    expect(requests.requestText).toHaveBeenCalledTimes(2);
+  });
 });
