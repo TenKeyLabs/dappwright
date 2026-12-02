@@ -162,11 +162,13 @@ it adds a custom token to MetaMask.
 interface TransactionOptions {
   gas?: number;
   gasLimit?: number;
-  priority?: number;
+  priority: number;
 }
 ```
 
-commands MetaMask to submit a transaction. For this to work MetaMask has to be in a transaction confirmation state (basically promting the user to submit/reject a transaction). You can (optionally) pass an object with `gas` and/or `gasLimit`, by default they are `20` and `50000` respectively.
+Confirms a pending transaction in MetaMask. Pass `priority` in Gwei. Omitted `gas` and `gasLimit` fields keep the values in the wallet's fee editor.
+
+MetaMask 13.56.0 rejects edits that change the priority fee to zero. To submit a zero tip with this version, set `maxPriorityFeePerGas: '0x0'` in the dApp's transaction request. Calling `confirmTransaction({ priority: 0 })` then confirms the existing zero. If the editor rejects a priority fee, the method reports the wallet's validation error.
 
 <a name="sign"></a>
 

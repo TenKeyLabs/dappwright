@@ -1,8 +1,8 @@
 import { Locator, Page } from 'playwright-core';
 
 // A form can report more than one problem at once, so this is the first of them
-export const errorMessage = (page: Page): Locator => {
-  return page.locator('.mm-help-text.mm-box--color-error-default').first();
+export const errorMessage = (scope: Page | Locator): Locator => {
+  return scope.locator('.mm-help-text.mm-box--color-error-default').first();
 };
 
 // The network form reports both a clashing chain id and an RPC that answers with another one here
