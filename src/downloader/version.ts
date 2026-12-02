@@ -21,16 +21,18 @@ export const printVersion = (walletId: WalletIdOptions, version: string, recomme
       `Seems you are running an older version (${version}) of ${walletId} than recommended by the Dappwright team.
       Use it at your own risk or set the recommended version "${recommendedVersion}".`,
     );
-  else console.log(`Using ${walletId} v${version}`);
+  else console.log(`Using ${walletId} ${/^\d/.test(version) ? `v${version}` : version}`);
 
   console.log(''); // new line
 };
 
 const isNewerVersion = (current: string, comparingWith: string): boolean => {
   if (current === comparingWith) return false;
+  const numericTag = /^v?\d+(?:\.\d+)*$/;
+  if (!numericTag.test(current) || !numericTag.test(comparingWith)) return false;
 
-  const currentFragments = current.replace(/[^\d.-]/g, '').split('.');
-  const comparingWithFragments = comparingWith.replace(/[^\d.-]/g, '').split('.');
+  const currentFragments = current.replace(/^v/, '').split('.');
+  const comparingWithFragments = comparingWith.replace(/^v/, '').split('.');
 
   const length =
     currentFragments.length > comparingWithFragments.length ? currentFragments.length : comparingWithFragments.length;
@@ -38,5 +40,5 @@ const isNewerVersion = (current: string, comparingWith: string): boolean => {
     if ((Number(currentFragments[i]) || 0) === (Number(comparingWithFragments[i]) || 0)) continue;
     return (Number(comparingWithFragments[i]) || 0) > (Number(currentFragments[i]) || 0);
   }
-  return true;
+  return false;
 };

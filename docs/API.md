@@ -29,26 +29,20 @@ For additional information read root [readme](../README.md)
 
 <a name="launch"></a>
 
-## `dappwright.launch(browserName: string, options: OfficialOptions | CustomOptions): Promise<Browser>`
+## `dappwright.launch(browserName: string, options: OfficialOptions): Promise<DappwrightLaunchResponse>`
 
 ```typescript
 interface OfficialOptions {
-  metamaskVersion: 'latest' | string;
-  metamaskLocation?: Path;
-}
-
-type Path = string | { download: string; extract: string };
-```
-
-or
-
-```typescript
-interface CustomOptions {
-  metamaskPath: string;
+  wallet: 'metamask' | 'coinbase';
+  version: string;
+  headless?: boolean;
+  additionalExtensions?: string[];
 }
 ```
 
-returns an instance of `browser` same as `playwright.launch`, but it also installs the MetaMask extension. [It supports all the regular `playwright.launch` options](https://playwright.dev/docs/api/class-browser#browser-new-context)
+Set `version` to the selected wallet’s `recommendedVersion` or an exact release tag, such as `'v12.16.0'` for MetaMask. Set it to `'latest'` to check GitHub for the newest compatible Chrome release at launch. An empty string selects a local build, as does omitting the option in JavaScript. The result contains the wallet and its Playwright browser context.
+
+For a local build, set the manifest’s `key` to dAppwright’s `EXTENSION_PUB_KEY` so it opens with the wallet extension ID dAppwright uses. [Extension constants](../src/downloader/constants.ts)
 
 <a name="setup"></a>
 
@@ -68,16 +62,9 @@ type Step = (page: Page, options?: Options) => void;
 
 <a name="bootstrap"><a/>
 
-## `dappwright.bootstrap(puppeteerLib: typeof puppeteer, options: OfficialOptions & MetamaskOptions): Promise<[Dappwright, Page, Browser]>`
+## `dappwright.bootstrap(browserName: string, options: OfficialOptions & WalletOptions): Promise<[Dappwright, Page, BrowserContext]>`
 
-```typescript
-interface OfficialOptions {
-  metamaskVersion: 'latest' | string;
-  metamaskLocation?: Path;
-}
-```
-
-it runs `dappwright.launch` and `dappwright.setup` and return array with dappwright, page and browser
+`bootstrap` accepts the same wallet version options as `launch`, runs wallet setup, and returns the wallet, its page, and the browser context.
 
 <a name="getMetamask"></a>
 

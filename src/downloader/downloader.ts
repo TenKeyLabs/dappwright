@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -5,15 +6,8 @@ import { OfficialOptions } from '../types';
 import { WalletIdOptions } from '../wallets/wallets';
 import { DOWNLOAD_CLAIM_SUFFIX, DOWNLOAD_CONFIG, DOWNLOAD_STATE_FILES } from './constants';
 import { downloadDir, editExtensionPubKey, extractZip } from './file';
-import { downloadGithubRelease, getGithubRelease } from './github';
+import { alternateVersionTag, downloadGithubRelease, getGithubRelease, type GithubRelease } from './github';
 import { printVersion } from './version';
-
-type DownloadResult = {
-  path: string;
-  wasDownloaded: boolean;
-};
-
-// Re-export constants for backward compatibility
 
 /**
  * Download state file paths for a given directory
@@ -36,9 +30,8 @@ interface DownloadStatePaths {
  */
 const createWalletDownloader = (walletId: WalletIdOptions, releasesUrl: string, recommendedVersion: string) => {
   return async (options: OfficialOptions): Promise<string> => {
-    const { version } = options;
-    const result = await downloadWalletExtension(walletId, version, releasesUrl, recommendedVersion);
-    return result.path;
+    const { version = '' } = options;
+    return downloadWalletExtension(walletId, version, releasesUrl, recommendedVersion);
   };
 };
 
@@ -47,40 +40,92 @@ async function downloadWalletExtension(
   version: string,
   releasesUrl: string,
   recommendedVersion: string,
-): Promise<DownloadResult> {
-  const rootDir = downloadDir(walletId, version);
-
-  if (!version) {
+): Promise<string> {
+  if (version === '') {
     // eslint-disable-next-line no-console
     console.info(`Running tests on local ${walletId} build`);
-    return { path: rootDir, wasDownloaded: false };
+    return downloadDir(walletId, '');
   }
 
-  const paths = createDownloadStatePaths(rootDir);
-  // Workers race for the claim rather than electing a downloader by worker index. Index based
-  // election breaks as soon as more than one wallet is downloaded concurrently (eg. parallel
-  // Playwright projects), since only one worker holds index 0 and every worker for the other
-  // wallet would wait on a download that is never started.
-  while (!isDownloadComplete(paths)) {
+  const latestRelease = version === 'latest' ? await resolveLatestRelease(walletId, releasesUrl) : undefined;
+  const tag = latestRelease?.tag ?? version;
+  // Both spellings must finish resolving under the same claim. Only the selected tag
+  // owns an installation, and a fallback pin records which installation it uses.
+  const rootDir = downloadDir(walletId, tag);
+  const claimRoot = /^v\d/.test(tag) ? downloadDir(walletId, tag.slice(1)) : rootDir;
+  const paths = createDownloadStatePaths(rootDir, claimRoot);
+  const alternate = alternateVersionTag(tag);
+  const alternatePaths = alternate && createDownloadStatePaths(downloadDir(walletId, alternate), claimRoot);
+  const legacyDir = !latestRelease && downloadDir(walletId, tag, true);
+  const aliasFile = path.join(paths.rootDir, '.uses-alternate-tag');
+  const cachedInstall = (): string | undefined => {
+    if (isDownloadComplete(paths, tag)) return paths.rootDir;
+    if (!latestRelease && alternatePaths && fs.existsSync(aliasFile) && isDownloadComplete(alternatePaths, alternate)) {
+      return alternatePaths.rootDir;
+    }
+    if (legacyDir && isLegacyPinCached(legacyDir, tag)) return legacyDir;
+  };
+
+  return withClaim(walletId, paths, cachedInstall, async () => {
+    printVersion(walletId, version, recommendedVersion);
+    if (alternatePaths) deleteFileIfExists(alternatePaths.errorFile);
+    const release = latestRelease ?? (await getGithubRelease(releasesUrl, version));
+    const target = release.tag === alternate ? alternatePaths : paths;
+    if (!isDownloadComplete(target, release.tag)) await performDownload(walletId, release, target);
+    if (target !== paths) {
+      ensureRootDirExists(paths.rootDir);
+      fs.writeFileSync(aliasFile, '');
+    }
+    return target.rootDir;
+  });
+}
+
+async function resolveLatestRelease(walletId: WalletIdOptions, releasesUrl: string): Promise<GithubRelease> {
+  const paths = createDownloadStatePaths(path.join(downloadDir(walletId, ''), '.latest-release'));
+  const previous = readMarker(paths.successFile);
+  // Only a lookup completed after this call started can satisfy it. Overlapping workers share
+  // that result even when the tag is unchanged, while later launches must check GitHub again.
+  const refreshed = (): GithubRelease | undefined => {
+    const snapshot = readMarker(paths.successFile);
+    if (snapshot && snapshot !== previous) return JSON.parse(snapshot).release;
+  };
+  return withClaim(walletId, paths, refreshed, async () => {
+    const release = await getGithubRelease(releasesUrl, 'latest');
+    const tempFile = path.join(paths.claimDir, 'release.json');
+    fs.writeFileSync(tempFile, JSON.stringify({ generation: randomUUID(), release }));
+    ensureRootDirExists(paths.rootDir);
+    fs.renameSync(tempFile, paths.successFile);
+    return release;
+  });
+}
+
+async function withClaim<T>(
+  walletId: WalletIdOptions,
+  paths: DownloadStatePaths,
+  readCached: () => T | undefined,
+  produce: () => Promise<T>,
+): Promise<T> {
+  while (true) {
+    const cached = readCached();
+    if (cached !== undefined) return cached;
     if (claimDownload(paths)) {
+      const heartbeat = startClaimHeartbeat(paths);
       try {
         // The previous holder may have finished since the loop checked.
-        if (isDownloadComplete(paths)) break;
-
+        const completed = readCached();
+        if (completed !== undefined) return completed;
         deleteFileIfExists(paths.errorFile);
-        printVersion(walletId, version, recommendedVersion);
-        await performDownload(walletId, version, releasesUrl, paths);
+        return await produce();
+      } catch (error) {
+        handleDownloadError(paths, error);
+        throw error;
       } finally {
+        clearInterval(heartbeat);
         releaseClaim(paths);
       }
-      return { path: paths.rootDir, wasDownloaded: true };
     }
-
-    // Lost the race. Wait for the holder, then re-check: the loop re-claims if it gave up.
-    await waitForClaimHolder(walletId, paths);
+    await waitForClaimHolder(walletId, paths, () => readCached() !== undefined);
   }
-
-  return { path: paths.rootDir, wasDownloaded: false };
 }
 
 /**
@@ -88,32 +133,23 @@ async function downloadWalletExtension(
  */
 async function performDownload(
   walletId: WalletIdOptions,
-  version: string,
-  releasesUrl: string,
+  release: GithubRelease,
   paths: DownloadStatePaths,
 ): Promise<void> {
   prepareRootDir(paths);
   markDownloadStarted(paths);
 
-  const heartbeat = startClaimHeartbeat(paths);
-
   try {
     // eslint-disable-next-line no-console
-    console.info(`Downloading ${walletId} ${version}...`);
+    console.info(`Downloading ${walletId} ${release.tag}...`);
 
-    const releaseInfo = await getGithubRelease(releasesUrl, version);
-    const walletFolder = path.dirname(paths.rootDir);
-    const zipPath = await downloadGithubRelease(releaseInfo.filename, releaseInfo.downloadUrl, walletFolder);
+    const zipPath = await downloadGithubRelease(release.filename, release.downloadUrl, paths.claimDir);
 
     await extractZip(zipPath, paths.rootDir);
     editExtensionPubKey(paths.rootDir);
 
-    markDownloadSuccess(paths);
-  } catch (error) {
-    handleDownloadError(paths, error);
-    throw error;
+    markDownloadSuccess(paths, release.tag);
   } finally {
-    clearInterval(heartbeat);
     cleanupDownloadingFlag(paths);
   }
 }
@@ -121,11 +157,11 @@ async function performDownload(
 /**
  * Create download state paths for a given directory
  */
-function createDownloadStatePaths(downloadPath: string): DownloadStatePaths {
+function createDownloadStatePaths(downloadPath: string, claimRoot = downloadPath): DownloadStatePaths {
   return {
     rootDir: downloadPath,
     // Sits beside the download rather than inside it, since preparing the root wipes it
-    claimDir: `${downloadPath}${DOWNLOAD_CLAIM_SUFFIX}`,
+    claimDir: `${claimRoot}${DOWNLOAD_CLAIM_SUFFIX}`,
     downloadingFile: path.join(downloadPath, DOWNLOAD_STATE_FILES.downloading),
     successFile: path.join(downloadPath, DOWNLOAD_STATE_FILES.success),
     errorFile: path.join(downloadPath, DOWNLOAD_STATE_FILES.error),
@@ -197,8 +233,27 @@ function startClaimHeartbeat(paths: DownloadStatePaths): NodeJS.Timeout {
 /**
  * Check if download completed successfully
  */
-function isDownloadComplete(paths: DownloadStatePaths): boolean {
-  return fs.existsSync(paths.successFile);
+function isDownloadComplete(paths: DownloadStatePaths, tag: string): boolean {
+  return readMarker(paths.successFile) === tag;
+}
+
+function readMarker(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+function isLegacyPinCached(rootDir: string, tag: string): boolean {
+  if (!fs.existsSync(path.join(rootDir, DOWNLOAD_STATE_FILES.success))) return false;
+  try {
+    // Older installs recorded only an empty marker and may have downloaded a suffix match.
+    const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
+    return (manifest.version_name ?? manifest.version) === tag.replace(/^v(?=\d)/, '');
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -243,8 +298,8 @@ function markDownloadStarted(paths: DownloadStatePaths): void {
 /**
  * Mark download as successful and cleanup temporary files
  */
-function markDownloadSuccess(paths: DownloadStatePaths): void {
-  fs.writeFileSync(paths.successFile, '');
+function markDownloadSuccess(paths: DownloadStatePaths, tag: string): void {
+  fs.writeFileSync(paths.successFile, tag);
   deleteFileIfExists(paths.errorFile);
 }
 
@@ -295,7 +350,11 @@ function sleep(ms: number): Promise<void> {
  * Returns once the download succeeded, or once the claim is free again so the caller can take
  * it over - either because the holder released it without succeeding, or because it went stale.
  */
-async function waitForClaimHolder(walletId: WalletIdOptions, paths: DownloadStatePaths): Promise<void> {
+async function waitForClaimHolder(
+  walletId: WalletIdOptions,
+  paths: DownloadStatePaths,
+  isReady: () => boolean,
+): Promise<void> {
   const deadline = Date.now() + DOWNLOAD_CONFIG.maxWaitMs;
 
   while (true) {
@@ -303,7 +362,7 @@ async function waitForClaimHolder(walletId: WalletIdOptions, paths: DownloadStat
     console.info(`Waiting for another worker to download ${walletId}...`);
     await sleep(DOWNLOAD_CONFIG.pollIntervalMs);
 
-    if (isDownloadComplete(paths)) return;
+    if (isReady()) return;
 
     if (hasDownloadError(paths)) {
       const errorMessage = getErrorMessage(paths) || 'Unknown error';

@@ -7,7 +7,10 @@ import { DOWNLOAD_STATE_FILES } from './constants';
 import { downloadDir } from './file';
 import { getGithubRelease } from './github';
 
-vi.mock('./github');
+vi.mock(import('./github'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getGithubRelease: vi.fn(),
+}));
 
 describe('wallet cache paths', () => {
   let tempDir: string;
@@ -50,16 +53,17 @@ describe('wallet cache paths', () => {
   it.each([
     ['13.56.0', '13_56_0'],
     ['v13.56.0-rc.1+build.2', 'v13_56_0-rc_1+build_2'],
-    ['latest', 'latest'],
   ])('reuses the existing cache directory for %s', async (version, folder) => {
     const cached = path.join(walletDir, folder);
     fs.mkdirSync(cached, { recursive: true });
     fs.writeFileSync(path.join(cached, DOWNLOAD_STATE_FILES.success), '');
+    fs.writeFileSync(path.join(cached, 'manifest.json'), JSON.stringify({ version: version.replace(/^v/, '') }));
     await expect(MetaMaskWallet.download({ wallet: 'metamask', version })).resolves.toBe(cached);
   });
 
-  it.each(['', undefined])('uses the wallet directory for local build version %s', async (version) => {
+  it.each(['', undefined])('uses the local wallet directory for version %j', async (version) => {
     await expect(MetaMaskWallet.download({ wallet: 'metamask', version })).resolves.toBe(walletDir);
     expect(fs.readdirSync(tempDir)).toEqual([]);
+    expect(getGithubRelease).not.toHaveBeenCalled();
   });
 });

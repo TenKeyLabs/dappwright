@@ -1,7 +1,17 @@
-import { IncomingMessage } from 'http';
+import { IncomingMessage, OutgoingHttpHeaders } from 'http';
 import { get } from 'https';
+import { text } from 'stream/consumers';
 
 const MAX_REDIRECTS = 5;
+
+export function requestText(url: URL, headers: OutgoingHttpHeaders): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const pending = get(url, { headers }, (response) => {
+      text(response).then((body) => resolve({ status: response.statusCode, body }), reject);
+    });
+    pending.on('error', reject);
+  });
+}
 
 export const request = (url: string, redirectsLeft: number = MAX_REDIRECTS): Promise<IncomingMessage> =>
   new Promise((resolve, reject) => {
