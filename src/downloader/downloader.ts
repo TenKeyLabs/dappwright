@@ -64,6 +64,10 @@ async function downloadWalletExtension(
   while (!isDownloadComplete(paths)) {
     if (claimDownload(paths)) {
       try {
+        // The previous holder may have finished since the loop checked.
+        if (isDownloadComplete(paths)) break;
+
+        deleteFileIfExists(paths.errorFile);
         printVersion(walletId, version, recommendedVersion);
         await performDownload(walletId, version, releasesUrl, paths);
       } finally {
@@ -143,8 +147,6 @@ function claimDownload(paths: DownloadStatePaths): boolean {
     return false;
   }
 
-  // Clear the previous attempt's failure before any waiter can observe it
-  deleteFileIfExists(paths.errorFile);
   return true;
 }
 
