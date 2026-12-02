@@ -58,7 +58,7 @@ export const getTokenBalance =
     }
 
     const valueText = await valueElement.textContent();
-    const balance = valueText.split(' ')[0].replace(/,/, '');
+    const balance = valueText.split(' ')[0].replaceAll(',', '');
 
     return parseFloat(balance);
   };

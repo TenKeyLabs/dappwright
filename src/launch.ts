@@ -15,25 +15,63 @@ export async function launch(browserName: string, options: OfficialOptions): Pro
   const wallet = getWalletType(officialOptions.wallet);
   if (!wallet) throw new Error('Wallet not supported');
 
-  const browserContext = await launchBrowser(wallet, undefined, officialOptions);
+  const sessionPath = path.resolve(os.tmpdir(), 'dappwright', 'session');
+  await fs.promises.mkdir(sessionPath, { recursive: true });
+  const userDataDir = await fs.promises.mkdtemp(path.join(sessionPath, `${wallet.id}-`));
+  const removeProfile = (): Promise<void> =>
+    fs.promises.rm(userDataDir, { recursive: true, force: true, maxRetries: 3 }).catch((error: Error) => {
+      process.emitWarning(error);
+    });
+  let browserContext: BrowserContext;
+  try {
+    await writeBrowserPreferences(userDataDir);
+    browserContext = await launchBrowser(wallet, userDataDir, officialOptions);
+  } catch (error) {
+    await removeProfile();
+    throw error;
+  }
 
-  const walletInstance = await getWallet(wallet.id, browserContext);
-  await closeWalletSetupPopup(wallet.id, browserContext, walletInstance.page);
-  await reduceWalletMotion(browserContext, walletInstance.page);
+  removeProfileOnClose(browserContext, removeProfile);
+  try {
+    const walletInstance = await getWallet(wallet.id, browserContext);
+    await closeWalletSetupPopup(wallet.id, browserContext, walletInstance.page);
+    await reduceWalletMotion(browserContext, walletInstance.page);
 
-  return {
-    wallet: walletInstance,
-    browserContext,
+    return { wallet: walletInstance, browserContext };
+  } catch (error) {
+    await browserContext.close().catch((closeError: Error) => process.emitWarning(closeError));
+    throw error;
+  }
+}
+
+function removeProfileOnClose(context: BrowserContext, removeProfile: () => Promise<void>): void {
+  const close = context.close.bind(context);
+  let closing: Promise<void>;
+  let removal: Promise<void>;
+  const removeOnce = (): Promise<void> => (removal ??= removeProfile());
+  let closed = false;
+  context.once('close', () => {
+    closed = true;
+    if (!closing) void removeOnce();
+  });
+
+  // Chromium can still be writing when the close event fires. For an explicit close,
+  // wait for Playwright's shutdown to finish, then keep the worker alive through removal.
+  context.close = (options) => {
+    closing ??= close(options).finally(async () => {
+      try {
+        // A trace or request disposal failure can interrupt Playwright before it stops Chromium.
+        if (!closed) await context.browser()?.close(options);
+      } finally {
+        if (closed) await removeOnce();
+        closing = undefined;
+      }
+    });
+    return closing;
   };
 }
 
-async function resetBrowserSession(options: OfficialOptions): Promise<string> {
-  const workerIndex = process.env.TEST_WORKER_INDEX || '0';
-  const sessionPath = path.resolve(os.tmpdir(), 'dappwright', 'session');
-  const userDataDir = path.join(sessionPath, options.wallet, workerIndex);
-
-  await fs.promises.rm(userDataDir, { recursive: true, force: true });
-
+async function writeBrowserPreferences(userDataDir: string): Promise<void> {
   const prefsDir = path.join(userDataDir, 'Default');
   await fs.promises.mkdir(prefsDir, { recursive: true });
   await fs.promises.writeFile(
@@ -41,12 +79,11 @@ async function resetBrowserSession(options: OfficialOptions): Promise<string> {
     // eslint-disable-next-line @typescript-eslint/naming-convention
     JSON.stringify({ intl: { accept_languages: 'en', selected_languages: 'en' } }),
   );
-  return userDataDir;
 }
 
 export async function launchBrowser(
   wallet: WalletTypes,
-  userDataDir: string | undefined,
+  userDataDir: string,
   options: OfficialOptions,
 ): Promise<BrowserContext> {
   const extensionPath = await wallet.download(options);
@@ -67,8 +104,7 @@ export async function launchBrowser(
     // in bounds. This does not affect page viewports, which Playwright emulates separately.
     browserArgs.push(`--screen-info={1920x1080}`);
   }
-  const profileDir = userDataDir ?? (await resetBrowserSession(options));
-  return await playwright.chromium.launchPersistentContext(profileDir, {
+  return await playwright.chromium.launchPersistentContext(userDataDir, {
     headless: false,
     args: browserArgs,
   });

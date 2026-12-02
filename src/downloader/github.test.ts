@@ -1,8 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EventEmitter } from 'events';
+import { ClientRequest, IncomingMessage } from 'http';
+import { get } from 'https';
+import { Socket } from 'net';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getGithubRelease, type GithubReleaseResponse, isChromeReleaseAsset } from './github';
-import { requestText } from './request';
+import * as requests from './request';
 
-vi.mock('./request', () => ({ requestText: vi.fn() }));
+vi.mock('https', () => ({ get: vi.fn() }));
 
 describe('isChromeReleaseAsset', () => {
   it('accepts stable chrome zips', () => {
@@ -22,6 +26,64 @@ describe('isChromeReleaseAsset', () => {
 });
 
 describe('getGithubRelease', () => {
+  let request: EventEmitter;
+  let lookup: ReturnType<typeof getGithubRelease>;
+
+  beforeEach(() => {
+    request = new EventEmitter();
+    vi.mocked(get).mockReturnValueOnce(request as ClientRequest);
+    lookup = getGithubRelease('https://api.github.com/repos/example/wallet/releases', 'v1.2.0');
+  });
+
+  function sendResponse(): IncomingMessage {
+    const response = new IncomingMessage(new Socket());
+    response.statusCode = 200;
+    const [, , onResponse] = vi.mocked(get).mock.lastCall;
+    onResponse(response);
+    return response;
+  }
+
+  it('rejects with the request error when the connection fails', async () => {
+    const error = new Error('socket hang up');
+    request.emit('error', error);
+    await expect(lookup).rejects.toBe(error);
+  });
+
+  it('rejects with the response error when reading fails', async () => {
+    const response = sendResponse();
+    const error = new Error('connection reset');
+    response.destroy(error);
+    await expect(lookup).rejects.toBe(error);
+  });
+
+  it('rejects when the response closes before the body is complete', async () => {
+    const response = sendResponse();
+    response.push('[');
+    response.destroy();
+    await expect(lookup).rejects.toMatchObject({ code: 'ERR_STREAM_PREMATURE_CLOSE' });
+  });
+
+  it('rejects with a syntax error when the completed body is invalid JSON', async () => {
+    const response = sendResponse();
+    response.push('<html>Bad Gateway</html>');
+    response.push(null);
+    await expect(lookup).rejects.toBeInstanceOf(SyntaxError);
+  });
+
+  it('resolves the Chrome asset from a complete release response', async () => {
+    const response = sendResponse();
+    response.push('{"tag_name":"v1.2.0","assets":[');
+    response.push('{"name":"chrome.zip","browser_download_url":"https://example.com/chrome.zip"}]}');
+    response.push(null);
+    await expect(lookup).resolves.toEqual({
+      tag: 'v1.2.0',
+      filename: 'chrome.zip',
+      downloadUrl: 'https://example.com/chrome.zip',
+    });
+  });
+});
+
+describe('exact tag selection', () => {
   const url = 'https://api.github.com/repos/owner/wallet/releases';
   const release = (tag: string, name = 'wallet-chrome.zip'): GithubReleaseResponse => ({
     // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -31,30 +93,33 @@ describe('getGithubRelease', () => {
     assets: [{ name, browser_download_url: `https://example.com/${tag}/${name}` }],
   });
 
-  const json = (data: unknown): Awaited<ReturnType<typeof requestText>> => ({
+  const json = (data: unknown): Awaited<ReturnType<typeof requests.requestText>> => ({
     status: 200,
     body: JSON.stringify(data),
   });
-  afterEach(() => vi.mocked(requestText).mockReset());
+  beforeEach(() => {
+    vi.spyOn(requests, 'requestText');
+  });
+  afterEach(() => vi.mocked(requests.requestText).mockRestore());
 
   it('looks up an older pin directly, including the v-prefixed tag on a bare-tag miss', async () => {
-    vi.mocked(requestText).mockImplementation(async (input) => {
+    vi.mocked(requests.requestText).mockImplementation(async (input) => {
       if (String(input) === `${url}/tags/v3.50.0`) return json(release('v3.50.0'));
       if (String(input) === `${url}/tags/3.50.0`) return { status: 404, body: '' };
       throw new Error('Unexpected release lookup');
     });
 
     await expect(getGithubRelease(url, '3.50.0')).resolves.toMatchObject({ tag: 'v3.50.0' });
-    expect(requestText).toHaveBeenCalledTimes(2);
+    expect(requests.requestText).toHaveBeenCalledTimes(2);
   });
 
   it.each(['v13.50.0', '3x50x0'])('rejects an inexact tag %s', async (tag) => {
-    vi.mocked(requestText).mockResolvedValue(json(release(tag)));
+    vi.mocked(requests.requestText).mockResolvedValue(json(release(tag)));
     await expect(getGithubRelease(url, '3.50.0')).rejects.toThrow('Version 3.50.0 not found');
   });
 
   it('tries the other tag spelling when the first release has no Chrome build', async () => {
-    vi.mocked(requestText)
+    vi.mocked(requests.requestText)
       .mockResolvedValueOnce(json(release('3.50.0', 'wallet-firefox.zip')))
       .mockResolvedValueOnce(json(release('v3.50.0')));
 
@@ -62,7 +127,7 @@ describe('getGithubRelease', () => {
   });
 
   it('skips a draft even when its tag matches the pin', async () => {
-    vi.mocked(requestText).mockResolvedValue(json({ ...release('3.50.0'), draft: true }));
+    vi.mocked(requests.requestText).mockResolvedValue(json({ ...release('3.50.0'), draft: true }));
     await expect(getGithubRelease(url, '3.50.0')).rejects.toThrow('Version 3.50.0 not found');
   });
 });

@@ -1,16 +1,16 @@
 import { IncomingMessage, OutgoingHttpHeaders } from 'http';
 import { get } from 'https';
+import { text } from 'stream/consumers';
 
 const MAX_REDIRECTS = 5;
 
-export async function requestText(url: URL, headers: OutgoingHttpHeaders): Promise<{ status: number; body: string }> {
-  const response = await new Promise<IncomingMessage>((resolve, reject) => {
-    get(url, { headers }, resolve).on('error', reject);
+export function requestText(url: URL, headers: OutgoingHttpHeaders): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const pending = get(url, { headers }, (response) => {
+      text(response).then((body) => resolve({ status: response.statusCode, body }), reject);
+    });
+    pending.on('error', reject);
   });
-  response.setEncoding('utf8');
-  let body = '';
-  for await (const chunk of response) body += chunk;
-  return { status: response.statusCode, body };
 }
 
 export const request = (url: string, redirectsLeft: number = MAX_REDIRECTS): Promise<IncomingMessage> =>

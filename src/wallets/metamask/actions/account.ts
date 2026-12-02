@@ -1,7 +1,5 @@
-import { expect } from '@playwright/test';
 import { Page } from 'playwright-core';
 import {
-  accountList,
   accountListItem,
   clickBackButton,
   errorMessage,
@@ -20,13 +18,12 @@ export const createAccount =
     await page.bringToFront();
     await openAccountMenu(page);
 
-    const accountCount = await accountList(page).count();
-    await page.getByTestId('add-multichain-account-button').click();
-    await expect(accountList(page)).toHaveCount(accountCount + 1);
-
     // Accounts are grouped by wallet with imported accounts listed after the recovery phrase
-    // wallet, so the new account is the last one derived from the phrase rather than the last row
-    const newAccount = page.getByTestId(/^multichain-account-cell-entropy:/).last();
+    // wallet, so wait for the next account derived from the phrase.
+    const derivedAccounts = page.getByTestId(/^multichain-account-cell-entropy:/);
+    const newAccount = derivedAccounts.nth(await derivedAccounts.count());
+    await page.getByTestId('add-multichain-account-button').click();
+    await newAccount.waitFor({ state: 'attached' });
 
     if (name) {
       await newAccount.getByTestId('multichain-account-cell-end-accessory').click();

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.13.19
+
+### Patch Changes
+
+- [#627](https://github.com/TenKeyLabs/dappwright/pull/627) [`1e0c42d`](https://github.com/TenKeyLabs/dappwright/commit/1e0c42d8394b2dad78c05a1761650069fa60678d) Thanks [@osis](https://github.com/osis)! - chore: bumps metamask to 13.56.0
+
+- [#640](https://github.com/TenKeyLabs/dappwright/pull/640) [`42c5bf7`](https://github.com/TenKeyLabs/dappwright/commit/42c5bf7010882bdb1a4f5978d9401978034622ef) Thanks [@osis](https://github.com/osis)! - Allow CommonJS and ESM consumers to import dAppwright without installing the Playwright test runner.
+  MetaMask account creation now uses the page or browser context's action timeout when waiting for the new account. Callers that disable action timeouts can set a finite wait with `page.setDefaultTimeout(ms)`.
+
 ## 2.13.18
 
 ### Patch Changes
