@@ -2,7 +2,8 @@ import { EventEmitter } from 'events';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import playwright, { type BrowserContext } from 'playwright-core';
+import { setImmediate } from 'timers/promises';
+import playwright, { type BrowserContext, type Page } from 'playwright-core';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { bootstrap } from './bootstrap';
@@ -14,6 +15,39 @@ import * as wallets from './wallets/wallets';
 const options = { wallet: CoinbaseWallet.id, version: CoinbaseWallet.recommendedVersion };
 
 afterEach(() => vi.restoreAllMocks());
+
+it.each(['discovery', 'onboarding'])('waits for shutdown before reporting wallet %s failure', async (stage) => {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dappwright-launch-test-'));
+  try {
+    vi.spyOn(os, 'tmpdir').mockReturnValue(tempDir);
+    vi.spyOn(CoinbaseWallet, 'download').mockResolvedValue('extension');
+    const events = new EventEmitter();
+    const close = vi.fn(async () => {
+      await setImmediate();
+      events.emit('close');
+    });
+    const context = Object.assign(events, { close, pages: () => [] }) as unknown as BrowserContext;
+    const start = vi.spyOn(playwright.chromium, 'launchPersistentContext').mockResolvedValue(context);
+    const error = new Error(`wallet ${stage} failed`);
+    const getWallet = vi.spyOn(wallets, 'getWallet');
+
+    if (stage === 'discovery') {
+      getWallet.mockRejectedValueOnce(error);
+      await expect(launcher.launch('chromium', options)).rejects.toBe(error);
+    } else {
+      const wallet = new CoinbaseWallet({ emulateMedia: vi.fn() } as unknown as Page);
+      getWallet.mockResolvedValueOnce(wallet);
+      vi.spyOn(wallet, 'setup').mockRejectedValueOnce(error);
+      await expect(bootstrap('chromium', options)).rejects.toBe(error);
+    }
+
+    expect(close).toHaveResolvedTimes(1);
+    const [profile] = start.mock.calls[0];
+    expect(fs.existsSync(profile)).toBe(false);
+  } finally {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  }
+});
 
 it('preserves the initialization error and keeps the profile until Chromium shuts down', async () => {
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dappwright-launch-test-'));
