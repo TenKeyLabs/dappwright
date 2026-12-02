@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 import crypto from 'crypto';
 import { Dappwright, MetaMaskWallet } from '../src';
 import {
@@ -7,7 +7,6 @@ import {
   openAccountMenu,
 } from '../src/wallets/metamask/actions/helpers';
 import { coinbasePortfolioTest as coinbaseTest } from './helpers/coinbasePortfolioTest';
-import { forCoinbase, forMetaMask } from './helpers/itForWallet';
 import { startRpc } from './helpers/rpcServer';
 import { testWithWallet as test } from './helpers/walletTest';
 
@@ -33,6 +32,11 @@ const countAccounts = async (wallet: Dappwright): Promise<number> => {
 
   return count;
 };
+
+const selectedAccount = (wallet: Dappwright): Locator =>
+  wallet.page.getByTestId(
+    wallet instanceof MetaMaskWallet ? 'account-menu-icon' : 'portfolio-header--switcher-cell-pressable',
+  );
 
 // Adding manually only needed for Metamask since Coinbase does this automatically
 test.beforeAll(async ({ wallet }) => {
@@ -83,27 +87,23 @@ test.describe('when interacting with the wallet', () => {
     });
 
     test.describe('switchNetwork', () => {
-      test('should switch from a custom to popular network', async ({ wallet }) => {
-        if (wallet instanceof MetaMaskWallet) {
-          await wallet.switchNetwork('Ethereum');
+      test.skip(({ wallet }) => !(wallet instanceof MetaMaskWallet), 'Coinbase switches networks through the dApp.');
 
-          const selectedNetwork = wallet.page.getByTestId('sort-by-networks').getByText('Ethereum');
-          expect(selectedNetwork).toBeVisible();
-        } else {
-          console.warn('Coinbase skips network switching');
-        }
-      });
+      for (const [from, to] of [
+        ['GoChain Testnet', 'Ethereum'],
+        ['Ethereum', 'GoChain Testnet'],
+        ['Ethereum', 'Sepolia'],
+      ]) {
+        test(`should switch from ${from} to ${to}`, async ({ wallet }) => {
+          const networkButton = (name: string): Locator =>
+            wallet.page.getByRole('button', { name: `Network: ${name}`, exact: true });
 
-      test('should switch from a popular to custom network', async ({ wallet }) => {
-        if (wallet instanceof MetaMaskWallet) {
-          await wallet.switchNetwork('Sepolia');
-
-          const selectedNetwork = wallet.page.getByTestId('sort-by-networks').getByText('Sepolia');
-          expect(selectedNetwork).toBeVisible();
-        } else {
-          console.warn('Coinbase skips network switching');
-        }
-      });
+          await wallet.switchNetwork(from);
+          await expect(networkButton(from)).toBeVisible();
+          await wallet.switchNetwork(to);
+          await expect(networkButton(to)).toBeVisible();
+        });
+      }
     });
 
     test.describe('deleteNetwork', () => {
@@ -115,17 +115,22 @@ test.describe('when interacting with the wallet', () => {
     });
 
     test.describe('updateNetworkRpc', () => {
+      test.skip(
+        ({ wallet }) => !(wallet instanceof MetaMaskWallet),
+        'Updating a configured RPC is only supported on MetaMask.',
+      );
+
       test('should update RPC URL for an existing network', async ({ wallet }) => {
-        await forMetaMask(wallet, async () => {
-          await wallet.updateNetworkRpc({
-            chainId: 31337,
-            rpc: 'http://127.0.0.1:8545',
-          });
+        await wallet.updateNetworkRpc({
+          chainId: 31337,
+          rpc: 'http://127.0.0.1:8545',
         });
       });
     });
 
     test.describe('addNetwork with a bad RPC', () => {
+      test.skip(({ wallet }) => !(wallet instanceof MetaMaskWallet), 'These RPC validation checks apply to MetaMask.');
+
       const badNetwork = { networkName: 'Bad RPC', symbol: 'BAD', chainId: 12345 };
       const expectRejected = async (wallet: Dappwright, rpc: string): Promise<void> => {
         await expect(wallet.addNetwork({ ...badNetwork, rpc })).rejects.toThrowError(SyntaxError);
@@ -133,75 +138,63 @@ test.describe('when interacting with the wallet', () => {
       };
 
       test('should fail if the RPC is on another chain', async ({ wallet }) => {
-        await forMetaMask(wallet, async () => {
-          await expectRejected(wallet, 'http://localhost:8545');
-        });
+        await expectRejected(wallet, 'http://localhost:8545');
       });
 
       test('should fail if the RPC takes its time to say it is on another chain', async ({ wallet }) => {
-        await forMetaMask(wallet, async () => {
-          const rpc = await startRpc({ chainId: 1, delayMs: 1000 });
-          await expectRejected(wallet, rpc.url);
-          await rpc.close();
-        });
+        const rpc = await startRpc({ chainId: 1, delayMs: 1000 });
+        await expectRejected(wallet, rpc.url);
+        await rpc.close();
       });
 
       test('should fail if the RPC cannot be reached', async ({ wallet }) => {
-        await forMetaMask(wallet, async () => {
-          const rpc = await startRpc({ chainId: badNetwork.chainId });
-          await rpc.close();
-          await expectRejected(wallet, rpc.url);
-        });
+        const rpc = await startRpc({ chainId: badNetwork.chainId });
+        await rpc.close();
+        await expectRejected(wallet, rpc.url);
       });
     });
   });
 
-  // Metamask only
   test.describe('private keys', () => {
+    test.skip(
+      ({ wallet }) => !(wallet instanceof MetaMaskWallet),
+      'Importing and removing private keys is only supported on MetaMask.',
+    );
+
     test.describe('importPK', () => {
       test('should import private key', async ({ wallet }) => {
-        await forMetaMask(wallet, async () => {
-          const beforeCount = await countAccounts(wallet);
-          await wallet.importPK('4f3edf983ac636a65a842ce7c78d9aa706d3b113bce9c46f30d7d21715b23b10');
-          const afterCount = await countAccounts(wallet);
+        const beforeCount = await countAccounts(wallet);
+        await wallet.importPK('4f3edf983ac636a65a842ce7c78d9aa706d3b113bce9c46f30d7d21715b23b10');
+        const afterCount = await countAccounts(wallet);
 
-          expect(afterCount).toEqual(beforeCount + 1);
-        });
+        expect(afterCount).toEqual(beforeCount + 1);
       });
 
       test('should throw error on duplicated private key', async ({ wallet }) => {
-        await forMetaMask(wallet, async () => {
-          await expect(
-            wallet.importPK('4f3edf983ac636a65a842ce7c78d9aa706d3b113bce9c46f30d7d21715b23b10'),
-          ).rejects.toThrowError(SyntaxError);
-        });
+        await expect(
+          wallet.importPK('4f3edf983ac636a65a842ce7c78d9aa706d3b113bce9c46f30d7d21715b23b10'),
+        ).rejects.toThrowError(SyntaxError);
       });
 
       test('should throw error on wrong key', async ({ wallet }) => {
-        await forMetaMask(wallet, async () => {
-          await expect(
-            wallet.importPK('4f3edf983ac636a65a$@!ce7c78d9aa706d3b113bce9c46f30d7d21715b23b10'),
-          ).rejects.toThrowError(SyntaxError);
-        });
+        await expect(
+          wallet.importPK('4f3edf983ac636a65a$@!ce7c78d9aa706d3b113bce9c46f30d7d21715b23b10'),
+        ).rejects.toThrowError(SyntaxError);
       });
 
       test('should throw error on to short key', async ({ wallet }) => {
-        await forMetaMask(wallet, async () => {
-          await expect(
-            wallet.importPK('4f3edf983ac636a65ace7c78d9aa706d3b113bce9c46f30d7d21715b23b10'),
-          ).rejects.toThrowError(SyntaxError);
-        });
+        await expect(
+          wallet.importPK('4f3edf983ac636a65ace7c78d9aa706d3b113bce9c46f30d7d21715b23b10'),
+        ).rejects.toThrowError(SyntaxError);
       });
     });
 
     test('should be able to delete an imported account', async ({ wallet }) => {
-      await forMetaMask(wallet, async () => {
-        const beforeCount = await countAccounts(wallet);
-        await wallet.deleteAccount(`Imported Account 1`);
-        const afterCount = await countAccounts(wallet);
+      const beforeCount = await countAccounts(wallet);
+      await wallet.deleteAccount(`Imported Account 1`);
+      const afterCount = await countAccounts(wallet);
 
-        expect(afterCount).toEqual(beforeCount - 1);
-      });
+      expect(afterCount).toEqual(beforeCount - 1);
     });
   });
 
@@ -211,22 +204,19 @@ test.describe('when interacting with the wallet', () => {
     });
 
     test('should return token balance', async ({ wallet }) => {
-      let tokenBalance: number;
-
-      await forMetaMask(wallet, async () => {
-        tokenBalance = await wallet.getTokenBalance('GO');
+      if (wallet instanceof MetaMaskWallet) {
+        const tokenBalance = await wallet.getTokenBalance('GO');
         expect(tokenBalance).toBeLessThanOrEqual(1000);
         expect(tokenBalance).toBeGreaterThanOrEqual(999.999);
-      });
-
-      // Unable to get local balance from Coinbase wallet. This is Sepolia value for now.
-      await forCoinbase(wallet, async () => {
-        tokenBalance = await wallet.getTokenBalance('ETH');
-        // expect(tokenBalance).toEqual(999.999);
-      });
+      } else {
+        // Coinbase shows the Sepolia balance for this seed.
+        const tokenBalance = await wallet.getTokenBalance('ETH');
+        expect(Number.isFinite(tokenBalance)).toBe(true);
+        expect(tokenBalance).toBeGreaterThanOrEqual(0);
+      }
     });
 
-    test('should return 0 token balance when token not found', async ({ wallet }) => {
+    test('should throw when the token is not found', async ({ wallet }) => {
       await expect(wallet.getTokenBalance('TKLBUCKS')).rejects.toThrowError(new Error('Token TKLBUCKS not found'));
     });
 
@@ -276,12 +266,15 @@ test.describe('when interacting with the wallet', () => {
   });
 
   test.describe('when working with tokens', () => {
+    test.skip(
+      ({ wallet }) => !(wallet instanceof MetaMaskWallet),
+      'Adding a custom token is only supported on MetaMask.',
+    );
+
     test('should add token', async ({ wallet }) => {
-      await forMetaMask(wallet, async () => {
-        await wallet.addToken({
-          tokenAddress: '0x4f96fe3b7a6cf9725f59d353f723c1bdb64ca6aa',
-          symbol: 'KAKI',
-        });
+      await wallet.addToken({
+        tokenAddress: '0x4f96fe3b7a6cf9725f59d353f723c1bdb64ca6aa',
+        symbol: 'KAKI',
       });
     });
   });
@@ -290,25 +283,23 @@ test.describe('when interacting with the wallet', () => {
   test.describe('account management', () => {
     test.describe('createAccount', () => {
       test('should create a new wallet/account', async ({ wallet }) => {
-        const accountName = crypto.randomBytes(20).toString('hex');
         const walletCount = await countAccounts(wallet);
-
-        expect(await countAccounts(wallet)).toEqual(walletCount);
-
+        const accountName = wallet instanceof MetaMaskWallet ? crypto.randomBytes(20).toString('hex') : undefined;
         await wallet.createAccount(accountName);
 
-        const expectedAccountName = wallet instanceof MetaMaskWallet ? accountName : 'Address 2';
-        expect(wallet.page.getByText(expectedAccountName));
+        const expectedAccountName = accountName ?? `Address ${walletCount + 1}`;
+        await expect(selectedAccount(wallet).getByText(expectedAccountName, { exact: true })).toBeVisible();
         expect(await countAccounts(wallet)).toEqual(walletCount + 1);
       });
     });
 
     test.describe('switchAccount', () => {
       test('should switch accounts', async ({ wallet }) => {
-        const accountName: string = wallet instanceof MetaMaskWallet ? 'Account 1' : 'Address 1';
+        await wallet.createAccount();
+        const accountName = wallet instanceof MetaMaskWallet ? 'Account 1' : 'Address 1';
         await wallet.switchAccount(accountName);
 
-        expect(wallet.page.getByText(accountName));
+        await expect(selectedAccount(wallet).getByText(accountName, { exact: true })).toBeVisible();
       });
     });
   });
