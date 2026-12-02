@@ -1,22 +1,15 @@
 import fs from 'fs';
-import { get } from 'https';
 import path from 'path';
 import { pipeline as pipelineCallback } from 'stream';
 import { promisify } from 'util';
-import { request } from './request';
+import { request, requestText } from './request';
 
 const pipeline = promisify(pipelineCallback);
 
-type GithubRelease = { downloadUrl: string; filename: string; tag: string };
-
-type GithubResponse =
-  | {
-      message?: string;
-    }
-  | [GithubReleaseResponse];
+export type GithubRelease = { downloadUrl: string; filename: string; tag: string };
 
 /* eslint-disable @typescript-eslint/naming-convention */
-type GithubReleaseResponse = {
+export type GithubReleaseResponse = {
   tag_name: string;
   assets: { name: string; browser_download_url: string }[];
   draft: boolean;
@@ -29,52 +22,44 @@ type GithubReleaseResponse = {
 export const isChromeReleaseAsset = (name: string): boolean =>
   name.includes('chrome') && name.endsWith('.zip') && !name.includes('flask');
 
-export const getGithubRelease = (releasesUrl: string, version: string): Promise<GithubRelease> =>
-  new Promise((resolve, reject) => {
-    const tagRegex = RegExp(`v?${version}$`, 'img');
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    const options = { headers: { 'User-Agent': 'Mozilla/5.0' } };
+export function alternateVersionTag(tag: string): string | undefined {
+  if (/^\d/.test(tag)) return `v${tag}`;
+  if (/^v\d/.test(tag)) return tag.slice(1);
+}
 
-    if (process.env.GITHUB_TOKEN) options.headers['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
+export async function getGithubRelease(releasesUrl: string, version: string): Promise<GithubRelease> {
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  const headers: Record<string, string> = { 'user-agent': 'dappwright' };
+  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+
+  // MetaMask tags versions with a leading v, while Coinbase uses the bare version.
+  const tags = version === 'latest' ? [null] : [version];
+  const alternate = alternateVersionTag(version);
+  if (alternate) tags.push(alternate);
+  for (const tag of tags) {
     const url = new URL(releasesUrl);
-    url.searchParams.set('per_page', '100');
-    const request = get(url.toString(), options, (response) => {
-      let body = '';
-      response.on('data', (chunk) => {
-        body += chunk;
-      });
+    const perPage = 100;
+    if (tag === null) url.searchParams.set('per_page', String(perPage));
+    else url.pathname += `/tags/${encodeURIComponent(tag)}`;
 
-      response.on('end', () => {
-        const data = JSON.parse(body) as GithubResponse;
-        if (!Array.isArray(data)) {
-          return reject(
-            // eslint-disable-next-line max-len
-            `There was a problem connecting to github API to get the extension release (URL: ${releasesUrl}). Error: ${data.message}`,
-          );
-        }
-
-        for (const result of data) {
-          if (result.draft) continue;
-          if (version === 'latest' || tagRegex.test(result.tag_name)) {
-            for (const asset of result.assets) {
-              if (isChromeReleaseAsset(asset.name))
-                resolve({
-                  downloadUrl: asset.browser_download_url,
-                  filename: asset.name,
-                  tag: result.tag_name,
-                });
-            }
-          }
-        }
-        reject(`Version ${version} not found!`);
-      });
-    });
-    request.on('error', (error) => {
-      // eslint-disable-next-line no-console
-      console.warn('getGithubRelease error:', error.message);
-      throw error;
-    });
-  });
+    for (let page = 1; ; page++) {
+      const { status, body } = await requestText(url, headers);
+      if (tag !== null && status === 404) break;
+      if (status !== 200) {
+        throw new Error(`GitHub release lookup failed for ${url} (HTTP ${status}): ${body}`);
+      }
+      const data: GithubReleaseResponse | GithubReleaseResponse[] = JSON.parse(body);
+      for (const release of Array.isArray(data) ? data : [data]) {
+        if (release.draft || !release.tag_name || (tag !== null && release.tag_name !== tag)) continue;
+        const asset = release.assets.find(({ name }) => isChromeReleaseAsset(name));
+        if (asset) return { downloadUrl: asset.browser_download_url, filename: asset.name, tag: release.tag_name };
+      }
+      if (tag !== null || !Array.isArray(data) || data.length < perPage) break;
+      url.searchParams.set('page', String(page + 1));
+    }
+  }
+  throw new Error(`Version ${version} not found!`);
+}
 
 export const downloadGithubRelease = async (name: string, url: string, location: string): Promise<string> => {
   if (!fs.existsSync(location)) {

@@ -16,6 +16,8 @@ $ yarn add @tenkeylabs/dappwright
 
 ## Usage
 
+For reproducible runs, pass the selected wallet’s `recommendedVersion` or an exact release tag. To follow new releases, pass `version: 'latest'`. Each launch checks GitHub and reuses the installed wallet if the resolved tag is already cached.
+
 ### Quick setup with Hardhat
 
 ```typescript

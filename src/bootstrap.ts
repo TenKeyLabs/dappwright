@@ -9,7 +9,12 @@ export const bootstrap = async (
 ): Promise<[Dappwright, Page, BrowserContext]> => {
   const { browserContext, wallet } = await launch(browserName, launchOptions);
 
-  await wallet.setup({ seed, password, showTestNets });
+  try {
+    await wallet.setup({ seed, password, showTestNets });
+  } catch (error) {
+    await browserContext.close().catch((closeError: Error) => process.emitWarning(closeError));
+    throw error;
+  }
 
   return [wallet, wallet.page, browserContext];
 };
