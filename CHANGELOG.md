@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.13.20
+
+### Patch Changes
+
+- [#646](https://github.com/TenKeyLabs/dappwright/pull/646) [`0bfbb42`](https://github.com/TenKeyLabs/dappwright/commit/0bfbb4265f4fac8d87d0e674802a6e747354f243) Thanks [@osis](https://github.com/osis)! - Resolve pinned wallet versions by exact GitHub release tag, including historical releases. Launches using `version: 'latest'` check for a new compatible release and reuse the download cached for the resolved tag.
+
+- [#641](https://github.com/TenKeyLabs/dappwright/pull/641) [`2ac8aea`](https://github.com/TenKeyLabs/dappwright/commit/2ac8aea05e38ab149d88975ff786df49961e0fd2) Thanks [@osis](https://github.com/osis)! - Callers can now catch GitHub release lookup errors from `await bootstrap()` when the request fails, the response is interrupted, or the body contains invalid JSON.
+
+- [#644](https://github.com/TenKeyLabs/dappwright/pull/644) [`84cb7d0`](https://github.com/TenKeyLabs/dappwright/commit/84cb7d08c785a87ea80889f152cd773c93c0382f) Thanks [@osis](https://github.com/osis)! - Fix MetaMask token balance parsing for amounts with multiple thousands separators.
+
+- [#653](https://github.com/TenKeyLabs/dappwright/pull/653) [`64c86f6`](https://github.com/TenKeyLabs/dappwright/commit/64c86f69e8b2cb40f8c7bd197403ae9fda906da4) Thanks [@osis](https://github.com/osis)! - Enter an explicit zero priority fee in MetaMask and report the wallet's validation error if it rejects the fee.
+
 ## 2.13.19
 
 ### Patch Changes
