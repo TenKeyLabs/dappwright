@@ -14,7 +14,7 @@ export const WALLET_HOME_PATHS = ['/home.html', '/index.html'];
 // An approval popup is an extension page that carries either its own path (MetaMask's notification.html) or
 // the request in a query string (Coinbase serves its popups from index.html). This doesn't go by the wallet
 // page's url, because the page bootstrap returns is free to be navigated somewhere else, like a dapp.
-const isPopup = (walletPage: Page, candidate: Page): boolean => {
+export const isPopup = (walletPage: Page, candidate: Page): boolean => {
   if (candidate === walletPage || candidate.isClosed()) return false;
   try {
     const url = new URL(candidate.url());

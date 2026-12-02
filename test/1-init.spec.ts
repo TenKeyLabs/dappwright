@@ -56,8 +56,7 @@ test.describe(`when the test environment is initialized`, () => {
   test('should leave motion alone on the dapp', async ({ page }) => {
     await page.goto('http://localhost:8080');
 
-    const prefersReducedMotion = await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
-    expect(prefersReducedMotion).toBe(false);
+    await expect(page.getByLabel('Motion preference')).toHaveText('No preference');
   });
 
   test('should open the wallet itself if the wallet did not', async ({}, info) => {
