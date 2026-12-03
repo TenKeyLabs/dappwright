@@ -228,6 +228,21 @@ test.describe('when interacting with dapps', () => {
 
       await page.waitForSelector('#transferred');
     });
+
+    test('leaves the Coinbase transaction pending when gas overrides are requested', async ({ wallet, page }) => {
+      test.skip(!(wallet instanceof CoinbaseWallet), 'Requires Coinbase Wallet');
+
+      const popupOpened = watchForWalletPopup(wallet);
+      const submitted = await transferWithFees(page, { gas: '0x7530' }, async () => {
+        await expect.poll(popupOpened, { timeout: test.info().timeout }).toBe(true);
+        await expect(wallet.confirmTransaction({ gasLimit: 45_000, priority: 0 })).rejects.toThrow(
+          'Coinbase Wallet does not support gas overrides',
+        );
+        await wallet.confirmTransaction();
+      });
+      expect(Number(submitted.gas)).toBe(30_000);
+    });
+
     test.describe('when editing MetaMask transaction fees', () => {
       test.skip(({ wallet }) => !(wallet instanceof MetaMaskWallet), 'Requires the MetaMask fee editor');
 

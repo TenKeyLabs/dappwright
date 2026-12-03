@@ -22,11 +22,16 @@ export const sign = (page: Page) => async (): Promise<void> => {
   });
 };
 
-export const confirmTransaction = (page: Page) => async (): Promise<void> => {
-  await performPopupAction(page, async (popup: Page): Promise<void> => {
-    // Help prompt appears once, whenever it gets in the way of confirming
-    await popup.addLocatorHandler(popup.getByText('Got it', { exact: true }), (gotIt) => gotIt.click());
+export const confirmTransaction =
+  (page: Page): (() => Promise<void>) =>
+  async (options?: unknown): Promise<void> => {
+    if (options !== undefined) {
+      throw new Error('Coinbase Wallet does not support gas overrides in confirmTransaction().');
+    }
 
-    await popup.getByTestId('request-confirm-button').click();
-  });
-};
+    await performPopupAction(page, async (popup) => {
+      // Help prompt appears once, whenever it gets in the way of confirming
+      await popup.addLocatorHandler(popup.getByText('Got it', { exact: true }), (gotIt) => gotIt.click());
+      await popup.getByTestId('request-confirm-button').click();
+    });
+  };
