@@ -6,7 +6,7 @@ import {
   clickBackButton as metaMaskClickBackButton,
   openAccountMenu,
 } from '../src/wallets/metamask/actions/helpers';
-import { coinbasePortfolioTest as coinbaseTest } from './helpers/coinbasePortfolioTest';
+import { coinbasePortfolioTest as coinbaseTest, importCoinbaseNetworks } from './helpers/coinbasePortfolioTest';
 import { startRpc } from './helpers/rpcServer';
 import { testWithWallet as test } from './helpers/walletTest';
 
@@ -111,6 +111,34 @@ test.describe('when interacting with the wallet', () => {
         await wallet.deleteNetwork(networkOptions.networkName);
 
         expect(await wallet.hasNetwork(networkOptions.networkName)).toBeFalsy();
+      });
+
+      test('Coinbase matches the full network name across search results', async ({ wallet }) => {
+        test.skip(wallet instanceof MetaMaskWallet, 'Coinbase groups custom and built-in search results.');
+        const { withBalanceNetworks } = await import('./dapp/balance-networks.mjs');
+        const page = wallet.page;
+        await withBalanceNetworks('DWT', async ([ether, ethereum]) => {
+          // The built-in Ethereum result precedes both of these custom networks.
+          await importCoinbaseNetworks(page, [
+            { ...ether, chainName: 'Ether' },
+            { ...ethereum, chainName: 'Ethereum' },
+          ]);
+          expect(await wallet.hasNetwork('Ethe')).toBe(false);
+          await expect(wallet.deleteNetwork('Ethe')).rejects.toThrow('Network "Ethe" not found');
+          expect(await wallet.hasNetwork('Ether')).toBe(true);
+
+          await wallet.deleteNetwork('Ether');
+          expect(await wallet.hasNetwork('Ether')).toBe(false);
+          await wallet.deleteNetwork('Ethereum');
+
+          await page.getByTestId('settings-navigation-link').click();
+          await page.getByTestId('network-setting-cell-pressable').click();
+          await page.getByTestId('network-list-search').fill('Ethereum');
+          const results = page.getByTestId('network-search-list');
+          await expect(results.getByTestId('list-item-ethereum-title')).toHaveCount(1);
+          await expect(results.getByRole('heading', { name: 'Mainnets', exact: true })).toBeVisible();
+          await page.getByTestId('portfolio-navigation-link').click();
+        });
       });
     });
 

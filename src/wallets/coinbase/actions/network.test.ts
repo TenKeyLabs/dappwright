@@ -5,7 +5,7 @@ import { deleteNetwork } from './network';
 
 type Mocked = { click: ReturnType<typeof vi.fn>; waitFor?: ReturnType<typeof vi.fn>; fill?: ReturnType<typeof vi.fn> };
 
-const setup = (removeClosesForm: boolean[]): { page: Page; remove: Mocked; other: Mocked } => {
+const setup = (removeClosesForm: boolean[], matchCount = 1): { page: Page; remove: Mocked; other: Mocked } => {
   const remove = {
     click: vi.fn().mockResolvedValue(undefined),
     waitFor: vi.fn(),
@@ -15,17 +15,35 @@ const setup = (removeClosesForm: boolean[]): { page: Page; remove: Mocked; other
     else remove.waitFor.mockRejectedValueOnce(new Error('timeout'));
   }
 
-  const other = { click: vi.fn().mockResolvedValue(undefined), fill: vi.fn().mockResolvedValue(undefined) };
-  const row = { click: vi.fn().mockResolvedValue(undefined) };
+  const other = {
+    click: vi.fn(),
+    fill: vi.fn(),
+    waitFor: vi.fn(),
+    getByRole: vi.fn().mockReturnThis(),
+    filter: vi.fn().mockReturnThis(),
+    count: vi.fn().mockResolvedValue(matchCount),
+    locator: vi.fn().mockReturnThis(),
+    and: vi.fn().mockReturnThis(),
+    getByTestId: vi.fn().mockReturnThis(),
+  };
   const page = {
-    getByTestId: vi.fn((id: string) => (id === 'custom-network-delete' ? remove : other)),
-    waitForSelector: vi.fn().mockResolvedValue(row),
+    getByTestId: vi.fn((id: string | RegExp) => (id === 'custom-network-delete' ? remove : other)),
+    getByRole: vi.fn().mockReturnValue(other),
   } as unknown as Page;
 
   return { page, remove, other };
 };
 
 describe('deleteNetwork', () => {
+  it('returns home without removing either of two custom networks with the same name', async () => {
+    const { page, remove } = setup([], 2);
+
+    await expect(deleteNetwork(page)('Local')).rejects.toThrow('Cannot remove "Local" because multiple networks match');
+
+    expect(remove.click).not.toHaveBeenCalled();
+    expect(page.getByTestId).toHaveBeenLastCalledWith('portfolio-navigation-link');
+  });
+
   it('presses remove once when the form closes', async () => {
     const { page, remove, other } = setup([true]);
 

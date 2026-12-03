@@ -1,4 +1,4 @@
-import { Page } from 'playwright-core';
+import { Locator, Page } from 'playwright-core';
 import { AddNetwork, UpdateNetworkRpc } from '../../../types';
 import { goHome } from './helpers';
 
@@ -30,15 +30,37 @@ export const addNetwork =
     await goHome(page);
   };
 
+const findNetwork = async (page: Page, name: string): Promise<Locator> => {
+  await page.getByTestId('settings-navigation-link').click();
+  await page.getByTestId('network-setting-cell-pressable').click();
+  await page.getByTestId('network-list-search').fill(name);
+  const results = page.getByTestId('network-search-list');
+  await results.waitFor();
+
+  const exactName = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  const title = page.getByTestId(/^list-item-.*-title$/).filter({ hasText: exactName });
+  return results.getByRole('option').filter({ has: title });
+};
+
 export const deleteNetwork =
   (page: Page) =>
   async (name: string): Promise<void> => {
-    await page.getByTestId('settings-navigation-link').click();
-    await page.getByTestId('network-setting-cell-pressable').click();
-
-    // Search for network then click on the first result
-    await page.getByTestId('network-list-search').fill(name);
-    await (await page.waitForSelector('//div[@data-testid="list-"][1]//button')).click();
+    let network = await findNetwork(page, name);
+    const count = await network.count();
+    if (count === 0) {
+      await goHome(page);
+      throw new Error(`Network "${name}" not found`);
+    }
+    if (count > 1) {
+      // Coinbase renders each group's rows in the sibling after its heading container.
+      const customGroup = page.getByRole('heading', { name: 'Custom', exact: true }).locator('..').locator('+ div');
+      network = network.and(customGroup.getByRole('option'));
+      if ((await network.count()) !== 1) {
+        await goHome(page);
+        throw new Error(`Cannot remove "${name}" because multiple networks match`);
+      }
+    }
+    await network.getByTestId(/-edit-button$/).click();
 
     // The edit form is still sliding in when its remove button first reads as stable, and a press
     // landing mid-slide is dropped without a word, so press until the form has closed
@@ -59,10 +81,8 @@ export const deleteNetwork =
 export const hasNetwork =
   (page: Page) =>
   async (name: string): Promise<boolean> => {
-    await page.getByTestId('settings-navigation-link').click();
-    await page.getByTestId('network-setting').click();
-    await page.getByTestId('network-list-search').fill(name);
-    const networkIsListed = await page.isVisible('//div[@data-testid="list-"][1]//button');
+    const network = await findNetwork(page, name);
+    const networkIsListed = (await network.count()) > 0;
     await goHome(page);
     return networkIsListed;
   };
