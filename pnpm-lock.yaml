@@ -114,7 +114,7 @@ importers:
     dependencies:
       node-stream-zip:
         specifier: ^1.13.0
-        version: 1.16.0
+        version: 1.17.0
     devDependencies:
       '@changesets/changelog-github':
         specifier: ^2.0.0
@@ -1735,8 +1735,8 @@ packages:
     resolution: {integrity: sha512-kXs9Go0cah0qHVV2v389IXQLdLCeE1xfFtjOAF+iobu0OIoG1pje8At2vMHyaPMiPMnG/LWP50twML21eMcAag==}
     engines: {node: '>= 0.4'}
 
-  node-stream-zip@1.16.0:
-    resolution: {integrity: sha512-ObaRrRoR8T68wF6suxHd7R4XQNamij6ZQHrwG7Dx1D2zeHcDNLsIOBcWrIwtDm7AsCXBguaPHgXhcjxDa2szrg==}
+  node-stream-zip@1.17.0:
+    resolution: {integrity: sha512-+jPSSbGsth/YEq/5DbqkE+egYT+LfcOYBwtq8ZMOSYzdsBgw9hmjHGyQb1cE6OWrYVaS3lmBTNTf/7vBR0G8nQ==}
     engines: {node: '>=0.12.0'}
 
   object-inspect@1.13.4:
@@ -3814,7 +3814,7 @@ snapshots:
       object.entries: 1.1.9
       semver: 6.3.1
 
-  node-stream-zip@1.16.0: {}
+  node-stream-zip@1.17.0: {}
 
   object-inspect@1.13.4: {}
 
