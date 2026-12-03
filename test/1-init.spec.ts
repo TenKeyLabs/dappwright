@@ -3,8 +3,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { BrowserContext } from 'playwright-core';
-import { CoinbaseWallet, launch, MetaMaskWallet, OfficialOptions } from '../src';
+import { bootstrap, CoinbaseWallet, launch, MetaMaskWallet, OfficialOptions } from '../src';
 import { launchBrowser } from '../src/launch';
+import { openNetworkSettings } from '../src/wallets/metamask/actions/helpers';
 import { closeWalletSetupPopup, getWallet, openWalletHome, WalletOptions } from '../src/wallets/wallets';
 import { testWithWallet as test } from './helpers/walletTest';
 
@@ -26,6 +27,29 @@ test.describe(`when the test environment is initialized`, () => {
   test('should open the wallet', async ({ wallet }) => {
     expect(wallet.page).toBeTruthy();
   });
+
+  for (const showTestNets of [false, true]) {
+    test(`should persist showTestNets=${showTestNets} after MetaMask onboarding`, async ({}, info) => {
+      const options = info.project.metadata as OfficialOptions & WalletOptions;
+      test.skip(options.wallet !== 'metamask');
+      test.setTimeout(300_000);
+
+      const [, page, context] = await bootstrap('chromium', {
+        ...options,
+        headless: info.project.use.headless,
+        showTestNets,
+      });
+      try {
+        await openNetworkSettings(page);
+        await expect(page.getByTestId('networks-page-show-test-networks')).toHaveAttribute(
+          'value',
+          String(showTestNets),
+        );
+      } finally {
+        await context.close();
+      }
+    });
+  }
 
   test('should close concurrent launches of the same wallet independently', async ({}, info) => {
     test.setTimeout(300_000);

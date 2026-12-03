@@ -56,6 +56,8 @@ interface MetamaskOptions {
 }
 ```
 
+MetaMask shows test networks by default. Set `showTestNets` to `false` to hide them after onboarding.
+
 ```typescript
 type Step = (page: Page, options?: Options) => void;
 ```
