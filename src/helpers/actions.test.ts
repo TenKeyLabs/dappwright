@@ -122,6 +122,7 @@ describe('performPopupAction', () => {
       wallet.open(popup);
       wallet.open(openPageAt(`${EXTENSION}/home.html#/`));
       wallet.open(openPageAt(`${EXTENSION}/index.html`));
+      wallet.open(openPageAt(`${EXTENSION}/index.html?launchedForOnboarding=true`));
       const action = vi.fn().mockResolvedValue(undefined);
 
       await performPopupAction(wallet, action);

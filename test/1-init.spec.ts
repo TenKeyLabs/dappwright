@@ -86,7 +86,7 @@ test.describe(`when the test environment is initialized`, () => {
     await fs.promises.rm(userDataDir, { recursive: true, force: true });
   });
 
-  test('should find popups after the page from bootstrap goes to a dapp', async ({}, info) => {
+  test('should recover the wallet home while the navigated tab is waiting for approval', async ({}, info) => {
     const { seed, password, ...options } = info.project.metadata as OfficialOptions & WalletOptions;
     // Connecting right after setup doesn't open Coinbase's popup, whichever page the dapp is on
     test.skip(options.wallet !== 'metamask');
@@ -97,18 +97,31 @@ test.describe(`when the test environment is initialized`, () => {
       ...options,
       headless: info.project.use.headless,
     });
-    const wallet = await getWallet(options.wallet, browserContext);
-    await closeWalletSetupPopup(options.wallet, browserContext, wallet.page);
-    await wallet.setup({ seed, password });
+    try {
+      const wallet = await getWallet(options.wallet, browserContext);
+      await closeWalletSetupPopup(options.wallet, browserContext, wallet.page);
+      await wallet.setup({ seed, password });
+      const homeUrl = wallet.page.url().split('#')[0];
 
-    await wallet.page.goto('http://localhost:8080');
-    await wallet.page.waitForSelector('#ready');
+      await wallet.page.goto(info.config.webServer.url);
+      await wallet.page.waitForSelector('#ready');
+      await wallet.page.click('.connect-button');
+      await expect
+        .poll(() => browserContext.pages().map((page) => new URL(page.url()).pathname), { timeout: 60_000 })
+        .toContain('/notification.html');
 
-    await wallet.page.click('.signin-button');
-    await wallet.signin();
-    await wallet.page.waitForSelector('#signedIn');
+      const recovered = await getWallet(options.wallet, browserContext);
+      expect(recovered.page.url().split('#')[0]).toBe(homeUrl);
+      await recovered.approve();
+      await wallet.page.waitForSelector('#connected');
 
-    await browserContext.close();
-    await fs.promises.rm(userDataDir, { recursive: true, force: true });
+      await wallet.page.click('.signin-button');
+      await wallet.signin();
+      await wallet.page.waitForSelector('#signedIn');
+      expect(recovered.page.isClosed()).toBe(false);
+    } finally {
+      await browserContext.close();
+      await fs.promises.rm(userDataDir, { recursive: true, force: true });
+    }
   });
 });

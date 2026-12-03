@@ -1,6 +1,6 @@
 import { Page } from 'playwright-core';
 import { EXTENSION_ID } from '../downloader/constants';
-import { Step, WalletOptions } from '../wallets/wallets';
+import type { Step, WalletOptions } from '../wallets/wallets';
 
 export const clickOnButton = async (page: Page, text: string): Promise<void> => {
   await page.getByRole('button', { name: text, exact: true }).click();
@@ -8,20 +8,32 @@ export const clickOnButton = async (page: Page, text: string): Promise<void> => 
 
 const POPUP_TIMEOUT = 120_000;
 
+export const extensionOrigin = `chrome-extension://${EXTENSION_ID}`;
+
 // Each wallet's homePath. They're spelled out here because the wallets import these helpers.
 export const WALLET_HOME_PATHS = ['/home.html', '/index.html'];
+
+export const isWalletHome = (page: Page, homePath: string): boolean => {
+  if (page.isClosed()) return false;
+  const documentUrl = page.url().split('#', 1)[0];
+  const homeUrl = `${extensionOrigin}${homePath}`;
+  // Coinbase opens onboarding on installation. Its approval requests also use
+  // index.html, but carry their own query parameters.
+  return (
+    documentUrl === homeUrl || (homePath === '/index.html' && documentUrl === `${homeUrl}?launchedForOnboarding=true`)
+  );
+};
 
 // An approval popup is an extension page that carries either its own path (MetaMask's notification.html) or
 // the request in a query string (Coinbase serves its popups from index.html). This doesn't go by the wallet
 // page's url, because the page bootstrap returns is free to be navigated somewhere else, like a dapp.
 export const isPopup = (walletPage: Page, candidate: Page): boolean => {
-  if (candidate === walletPage || candidate.isClosed()) return false;
-  try {
-    const url = new URL(candidate.url());
-    return url.host === EXTENSION_ID && (!WALLET_HOME_PATHS.includes(url.pathname) || !!url.search);
-  } catch {
-    return false;
-  }
+  return (
+    candidate !== walletPage &&
+    !candidate.isClosed() &&
+    candidate.url().startsWith(`${extensionOrigin}/`) &&
+    !WALLET_HOME_PATHS.some((path) => isWalletHome(candidate, path))
+  );
 };
 
 // The action that opens a popup has already finished by the time this is called, so the popup can be open
