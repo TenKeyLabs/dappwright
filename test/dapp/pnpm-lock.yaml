@@ -126,8 +126,8 @@ importers:
         specifier: ^26.6.11
         version: 26.6.11
       hardhat:
-        specifier: ^3.23.0
-        version: 3.23.0
+        specifier: ^3.24.0
+        version: 3.24.0
       serve-handler:
         specifier: 6.1.8
         version: 6.1.8
@@ -393,11 +393,11 @@ packages:
   '@nomicfoundation/hardhat-errors@3.1.4':
     resolution: {integrity: sha512-suljYEhspuHIueKISN//rflodtB8LFxvsNYvSSt0HwBPkZvuZMTuZ8pAIhye2sf3z5rRw+saKaK/+BMtdXZcGA==}
 
-  '@nomicfoundation/hardhat-utils@5.1.0':
-    resolution: {integrity: sha512-ZZXEuZZTtpV6A+GKDuuebX8qsyoIaBBrdpuP3gKh69yzel1RN2z8m5B3+veSDqxFfCvSxrbivHXgGuiTxeC8Og==}
-
   '@nomicfoundation/hardhat-utils@5.2.0':
     resolution: {integrity: sha512-wxKp41UoY2B807XdE4GLGRE1YBU+fYrfLth8AyMCkNa31S9WW46ChZmhYPpwa6vWZSKirjnLa9wOXY2q5SmO2Q==}
+
+  '@nomicfoundation/hardhat-utils@5.3.0':
+    resolution: {integrity: sha512-FBnklEGRjyGIBcXzgai4q7H6SdkMlMJenMPM1iJATa0mU2gGL/kton0qnJyJ3elXCUY2OMT+cVZbelbNTjOYKg==}
 
   '@nomicfoundation/hardhat-vendored@3.0.4':
     resolution: {integrity: sha512-RO8Otj1FvRvxJmXzkxh1vTwK/+cqSVPYLqY6RrWkmzHEEcxnAwAFsBYdW7xyTEyW/pVbSSNd2gs3aoGdGZaoNA==}
@@ -753,8 +753,8 @@ packages:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
     engines: {node: '>= 0.4'}
 
-  hardhat@3.23.0:
-    resolution: {integrity: sha512-FLPA4+G1y4WV+rbe7gGMegoiI33XDyew0lQ00Ax7Xg0ogMkJ8MHLw4yh24jH8F4ihQ0RRly5q4rgy9S2xfxcIg==}
+  hardhat@3.24.0:
+    resolution: {integrity: sha512-LWzNK/llsppoawepTvqeT8rrcFhpRhR0cTK3xfnEptKOiqansj1tCG//k80qx9F2WhTKCI6cLOaQtSdbZ7lvwQ==}
     hasBin: true
 
   has-property-descriptors@1.0.2:
@@ -1177,9 +1177,9 @@ snapshots:
 
   '@nomicfoundation/hardhat-errors@3.1.4':
     dependencies:
-      '@nomicfoundation/hardhat-utils': 5.1.0
+      '@nomicfoundation/hardhat-utils': 5.2.0
 
-  '@nomicfoundation/hardhat-utils@5.1.0':
+  '@nomicfoundation/hardhat-utils@5.2.0':
     dependencies:
       '@streamparser/json-node': 0.0.26
       env-paths: 4.0.0
@@ -1190,7 +1190,7 @@ snapshots:
       rfdc: 1.4.1
       undici: 7.30.2
 
-  '@nomicfoundation/hardhat-utils@5.2.0':
+  '@nomicfoundation/hardhat-utils@5.3.0':
     dependencies:
       '@streamparser/json-node': 0.0.26
       env-paths: 4.0.0
@@ -1516,11 +1516,11 @@ snapshots:
 
   gopd@1.2.0: {}
 
-  hardhat@3.23.0:
+  hardhat@3.24.0:
     dependencies:
       '@nomicfoundation/edr': 0.26.0
       '@nomicfoundation/hardhat-errors': 3.1.4
-      '@nomicfoundation/hardhat-utils': 5.2.0
+      '@nomicfoundation/hardhat-utils': 5.3.0
       '@nomicfoundation/hardhat-vendored': 3.0.4
       '@nomicfoundation/hardhat-zod-utils': 3.0.9(zod@3.25.76)
       '@nomicfoundation/solidity-analyzer': 0.1.2
