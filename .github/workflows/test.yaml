@@ -64,7 +64,7 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-jammy
+      image: mcr.microsoft.com/playwright:v1.65.2-jammy
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
