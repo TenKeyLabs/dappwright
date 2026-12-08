@@ -2,4 +2,4 @@
 '@tenkeylabs/dappwright': patch
 ---
 
-Honor `showTestNets: false` during MetaMask setup.
+fix: honor `showTestNets: false` during MetaMask setup.
