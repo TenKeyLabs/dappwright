@@ -87,6 +87,10 @@ jobs:
       - name: Install dapp dependencies
         run: cd ./test/dapp && pnpm install --frozen-lockfile
 
+      - name: Test Hardhat startup
+        working-directory: test/dapp
+        run: node --import tsx --test server.test.ts
+
       - name: Test
         env:
           GITHUB_TOKEN: ${{ github.token }}
