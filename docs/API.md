@@ -156,7 +156,7 @@ it adds a custom token to MetaMask.
 
 <a name="confirmTransaction"></a>
 
-## `metamask.confirmTransaction(options?: TransactionOptions): Promise<void>`
+## `wallet.confirmTransaction(options?: TransactionOptions): Promise<void>`
 
 ```typescript
 interface TransactionOptions {
@@ -169,6 +169,8 @@ interface TransactionOptions {
 Confirms a pending transaction in MetaMask. Pass `priority` in Gwei. Omitted `gas` and `gasLimit` fields keep the values in the wallet's fee editor.
 
 MetaMask 13.56.0 rejects edits that change the priority fee to zero. To submit a zero tip with this version, set `maxPriorityFeePerGas: '0x0'` in the dApp's transaction request. Calling `confirmTransaction({ priority: 0 })` then confirms the existing zero. If the editor rejects a priority fee, the method reports the wallet's validation error.
+
+For Coinbase Wallet, set the gas limit in the dApp's transaction request using `gas`, then call `wallet.confirmTransaction()`. Passing a `TransactionOptions` object rejects the call and leaves the transaction pending.
 
 <a name="sign"></a>
 
