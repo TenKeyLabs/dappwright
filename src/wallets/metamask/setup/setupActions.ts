@@ -71,13 +71,13 @@ export const dismissPopups = (page: Page): void => {
   page.addLocatorHandler(page.getByText('MetaMask had trouble starting.'), () => page.reload()).catch(() => undefined);
 };
 
-export async function adjustSettings(metamaskPage: Page): Promise<void> {
+export async function adjustSettings(metamaskPage: Page, { showTestNets = true }: WalletOptions = {}): Promise<void> {
   await goToSettings(metamaskPage);
   await setSettingsSwitch(metamaskPage, 'show-extension-in-full-size-view', true);
   await metamaskPage.getByTestId('page-header-back-button').click();
 
   await openNetworkSettings(metamaskPage);
-  await setSettingsSwitch(metamaskPage, 'networks-page-show-test-networks', true);
+  await setSettingsSwitch(metamaskPage, 'networks-page-show-test-networks', showTestNets);
 
   await goHome(metamaskPage);
 }
