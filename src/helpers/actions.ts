@@ -53,7 +53,10 @@ export const performPopupAction = async (page: Page, action: (popup: Page) => Pr
 export const performSetup =
   (page: Page, defaultSteps: Step<WalletOptions>[]) =>
   async <Options = WalletOptions>(options?: Options, steps: Step<Options>[] = defaultSteps): Promise<void> => {
+    const defaultOptions = {} as Options;
     for (const step of steps) {
-      await step(page, options);
+      // A custom step may have its own parameter default.
+      const stepOptions = options === undefined && defaultSteps.includes(step) ? defaultOptions : options;
+      await step(page, stepOptions);
     }
   };

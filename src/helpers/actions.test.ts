@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EXTENSION_ID } from '../downloader/constants';
 import { CoinbaseWallet } from '../wallets/coinbase/coinbase';
 import { MetaMaskWallet } from '../wallets/metamask/metamask';
-import { performPopupAction, WALLET_HOME_PATHS } from './actions';
+import { performPopupAction, performSetup, WALLET_HOME_PATHS } from './actions';
 
 const EXTENSION = `chrome-extension://${EXTENSION_ID}`;
 const DAPP = 'http://localhost:8080/';
@@ -39,6 +39,31 @@ const openPageAt = (url: string): Page => {
     }),
   } as unknown as Page;
 };
+
+describe('performSetup', () => {
+  it('passes an empty options object to the default steps when setup is called without arguments', async () => {
+    const page = walletPage();
+    const step = vi.fn().mockResolvedValue(undefined);
+    const setup = performSetup(page, [step]);
+
+    await setup();
+
+    expect(step).toHaveBeenCalledWith(page, {});
+  });
+
+  it('preserves custom parameter defaults when custom and built-in steps run together', async () => {
+    const page = walletPage();
+    const builtInStep = vi.fn().mockResolvedValue(undefined);
+    const setup = performSetup(page, [builtInStep]);
+    const customStep = async (_page: Page, { password } = { password: 'custom' }): Promise<void> => {
+      expect(password).toBe('custom');
+    };
+
+    await setup(undefined, [customStep, builtInStep]);
+
+    expect(builtInStep).toHaveBeenCalledWith(page, {});
+  });
+});
 
 describe('performPopupAction', () => {
   it('finds a popup that opened before it was called', async () => {
