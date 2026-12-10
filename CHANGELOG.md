@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.13.21
+
+### Patch Changes
+
+- [#659](https://github.com/TenKeyLabs/dappwright/pull/659) [`6a8d954`](https://github.com/TenKeyLabs/dappwright/commit/6a8d9544c1ad78a949228bd9e26c2fb70309a086) Thanks [@osis](https://github.com/osis)! - fix: Coinbase `hasNetwork` and `deleteNetwork` match the full displayed network name. Deletion preserves partial matches and reports an error if multiple custom networks share the requested name.
+
+- [#658](https://github.com/TenKeyLabs/dappwright/pull/658) [`a4ef498`](https://github.com/TenKeyLabs/dappwright/commit/a4ef498d6b330d7a43a70903cf40c030db8a1f86) Thanks [@osis](https://github.com/osis)! - fix: reject gas overrides passed to Coinbase Wallet's `confirmTransaction` before confirming the transaction.
+
+- [#663](https://github.com/TenKeyLabs/dappwright/pull/663) [`b0214b6`](https://github.com/TenKeyLabs/dappwright/commit/b0214b6bd667468a3424f013841fb415d3d15804) Thanks [@osis](https://github.com/osis)! - fix: verify the test harness owns the Hardhat RPC endpoint and receives the configured chain ID before deploying contracts. Fail startup if the Hardhat process exits.
+
+- [#662](https://github.com/TenKeyLabs/dappwright/pull/662) [`bacbdbf`](https://github.com/TenKeyLabs/dappwright/commit/bacbdbf1c8584b1ff374d0ccab0e856b916ee00c) Thanks [@osis](https://github.com/osis)! - fix: honor `showTestNets: false` during MetaMask setup.
+
+- [#660](https://github.com/TenKeyLabs/dappwright/pull/660) [`7729ab2`](https://github.com/TenKeyLabs/dappwright/commit/7729ab2c696457cb9a8a9685da800d19819ee9e6) Thanks [@osis](https://github.com/osis)! - fix: resolve the wallet home tab by URL so pending MetaMask and Coinbase approvals remain available to wallet actions.
+
+- [#661](https://github.com/TenKeyLabs/dappwright/pull/661) [`1df842e`](https://github.com/TenKeyLabs/dappwright/commit/1df842e6fe7c69abfbc28bf0bd6562701cae8290) Thanks [@osis](https://github.com/osis)! - fix: allow `wallet.setup()` to use the default seed and password for MetaMask and Coinbase when called without options.
+
 ## 2.13.20
 
 ### Patch Changes
