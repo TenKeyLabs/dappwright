@@ -1,12 +1,10 @@
 import { BrowserContext, Page, Worker } from 'playwright-core';
-import { EXTENSION_ID } from '../downloader/constants';
+import { extensionOrigin, isWalletHome } from '../helpers/actions';
 import { CoinbaseWallet } from './coinbase/coinbase';
 import { MetaMaskWallet } from './metamask/metamask';
 
 export type WalletTypes = typeof CoinbaseWallet | typeof MetaMaskWallet;
 const WALLETS: WalletTypes[] = [CoinbaseWallet, MetaMaskWallet];
-// Not URL.origin, which is "null" for chrome-extension URLs and so never matches a page or worker
-const extensionOrigin = `chrome-extension://${EXTENSION_ID}/`;
 
 export type Step<Options> = (page: Page, options?: Options) => Promise<void>;
 export type WalletIdOptions = 'metamask' | 'coinbase';
@@ -31,32 +29,19 @@ export const closeWalletSetupPopup = async (
   browserContext: BrowserContext,
   activeWalletPage: Page,
 ): Promise<void> => {
-  const homeUrl = new URL(walletHomeUrl(id));
-
-  // The stray page settles on the same route as the wallet's own page (eg. home.html#/), so the
-  // hash can't tell them apart - but an approval popup is always a request, and carries either
-  // its own path (MetaMask's notification.html) or the request in a query string (Coinbase
-  // serves its popups from index.html). Match the home page, minus anything asking for input.
-  const isStrayWalletPage = (page: Page): boolean => {
-    try {
-      const pageUrl = new URL(page.url());
-      // URL.origin is "null" for chrome-extension URLs, so compare the extension id instead
-      return pageUrl.host === homeUrl.host && pageUrl.pathname === homeUrl.pathname && !pageUrl.search;
-    } catch {
-      return false;
-    }
-  };
+  const { homePath } = getWalletType(id);
+  let homePage = activeWalletPage;
 
   const closeStrayPage = async (page: Page): Promise<void> => {
-    if (page === activeWalletPage || page.isClosed() || !isStrayWalletPage(page)) return;
-    await page.close().catch(() => undefined);
+    if (page === homePage || !isWalletHome(page, homePath)) return;
+    // The caller may have closed the original home or navigated it to a dapp.
+    if (isWalletHome(homePage, homePath)) await page.close().catch(() => undefined);
+    else homePage = page;
   };
 
   await Promise.all(browserContext.pages().map(closeStrayPage));
 
   browserContext.on('page', async (page) => {
-    if (page === activeWalletPage) return;
-
     // A newly opened page reports about:blank until it navigates. Checking the url straight off
     // the event is why the stray page used to survive setup.
     await page.waitForLoadState('domcontentloaded').catch(() => undefined);
@@ -71,19 +56,20 @@ export const reduceWalletMotion = async (browserContext: BrowserContext, walletP
 
   browserContext.on('page', async (page) => {
     await page.waitForLoadState('domcontentloaded').catch(() => undefined);
-    if (page.isClosed() || !page.url().startsWith(extensionOrigin)) return;
+    if (page.isClosed() || !page.url().startsWith(`${extensionOrigin}/`)) return;
     await page.emulateMedia({ reducedMotion: 'reduce' }).catch(() => undefined);
   });
 };
 
-const findExtensionPage = (browserContext: BrowserContext): Page | undefined =>
-  browserContext.pages().find((page) => page.url().startsWith(extensionOrigin));
-
-const waitForExtensionPage = async (browserContext: BrowserContext, timeoutMs: number): Promise<Page | undefined> => {
+const waitForPage = async (
+  browserContext: BrowserContext,
+  predicate: (page: Page) => boolean,
+  timeoutMs: number,
+): Promise<Page | undefined> => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const extensionPage = findExtensionPage(browserContext);
-    if (extensionPage) return extensionPage;
+    const page = browserContext.pages().find(predicate);
+    if (page) return page;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return undefined;
@@ -97,11 +83,19 @@ const waitForExtensionPage = async (browserContext: BrowserContext, timeoutMs: n
 export const openWalletHome = async (
   id: WalletIdOptions,
   browserContext: BrowserContext,
-): Promise<Page | undefined> => {
+  background = false,
+): Promise<Page> => {
+  const { homePath } = getWalletType(id);
+  const homeUrl = `${extensionOrigin}${homePath}`;
   const session = await browserContext.newCDPSession(browserContext.pages()[0] ?? (await browserContext.newPage()));
-  await session.send('Target.createTarget', { url: walletHomeUrl(id) });
-  await session.detach();
-  return waitForExtensionPage(browserContext, 60_000);
+  try {
+    await session.send('Target.createTarget', { url: homeUrl, background });
+  } finally {
+    await session.detach();
+  }
+  const home = await waitForPage(browserContext, (page) => isWalletHome(page, homePath), 60_000);
+  if (!home) throw new Error(`Could not open the wallet home at ${homeUrl}`);
+  return home;
 };
 
 export const getWallet = async (id: WalletIdOptions, browserContext: BrowserContext): Promise<MetaMaskWallet> => {
@@ -114,35 +108,23 @@ export const getWallet = async (id: WalletIdOptions, browserContext: BrowserCont
   // MetaMask's "Background connection unresponsive" error page in place of the
   // wallet, since it only opens its own once its background has started, which
   // can take well over a minute on a busy machine.
-  const autoOpenedPage = wallet.opensHomeOnInstall
-    ? await waitForExtensionPage(browserContext, 180_000)
-    : findExtensionPage(browserContext);
-  if (autoOpenedPage) return new wallet(autoOpenedPage);
+  const isExtensionPage = (page: Page): boolean => !page.isClosed() && page.url().startsWith(`${extensionOrigin}/`);
+  const extensionPage = wallet.opensHomeOnInstall
+    ? await waitForPage(browserContext, isExtensionPage, 180_000)
+    : browserContext.pages().find(isExtensionPage);
+  const homePage = browserContext.pages().find((page) => isWalletHome(page, wallet.homePath));
+  if (homePage) return new wallet(homePage);
 
-  // The worker registers shortly after launch, so wait for it rather than falling back straight away
-  const isExtensionWorker = (item: Worker): boolean => item.url().startsWith(extensionOrigin);
-  const worker =
-    browserContext.serviceWorkers().find(isExtensionWorker) ??
-    (await browserContext
+  // A request page tells us the extension has started and we can open its home.
+  // Otherwise wait for the worker, which registers shortly after launch.
+  const isExtensionWorker = (item: Worker): boolean => item.url().startsWith(`${extensionOrigin}/`);
+  if (!extensionPage && !browserContext.serviceWorkers().some(isExtensionWorker)) {
+    await browserContext
       .waitForEvent('serviceworker', { predicate: isExtensionWorker, timeout: 60_000 })
-      .catch(() => undefined));
-  if (worker) {
-    const openedPage = await openWalletHome(id, browserContext);
-    if (openedPage) return new wallet(openedPage);
+      .catch(() => undefined);
   }
 
-  // Older extension builds may not open a page themselves. Preserve the
-  // legacy fallback for those versions.
-  const page = browserContext.pages()[0] ?? (await browserContext.newPage());
-
-  if (page.url() === 'about:blank') {
-    await page.goto(walletHomeUrl(id));
-  }
-
-  return new wallet(page);
-};
-
-const walletHomeUrl = (id: WalletIdOptions): string => {
-  const wallet = getWalletType(id);
-  return `chrome-extension://${EXTENSION_ID}${wallet.homePath}`;
+  // Browser-owned navigation also works for older, workerless extensions.
+  // Keep the dapp and its request focused when restoring a missing home.
+  return new wallet(await openWalletHome(id, browserContext, Boolean(extensionPage)));
 };
