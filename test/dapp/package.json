@@ -12,11 +12,11 @@
   "dependencies": {
     "web3": "4.16.0",
     "web3-eth-contract": "^4.7.2",
-    "solc": "0.8.39"
+    "solc": "0.9.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "hardhat": "^3.24.0",
+    "@types/node": "^26.6.12",
+    "hardhat": "^3.25.0",
     "serve-handler": "6.1.8",
     "tsx": "^4.23.15",
     "typescript": "^7.0"
