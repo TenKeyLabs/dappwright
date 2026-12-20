@@ -96,7 +96,7 @@ test.describe('when interacting with the wallet', () => {
       ]) {
         test(`should switch from ${from} to ${to}`, async ({ wallet }) => {
           const networkButton = (name: string): Locator =>
-            wallet.page.getByRole('button', { name: `Network: ${name}`, exact: true });
+            wallet.page.getByRole('button', { name: `Select a network, Network: ${name}`, exact: true });
 
           await wallet.switchNetwork(from);
           await expect(networkButton(from)).toBeVisible();

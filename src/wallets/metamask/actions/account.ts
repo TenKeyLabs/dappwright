@@ -2,7 +2,6 @@ import { Page } from 'playwright-core';
 import {
   accountListItem,
   clickBackButton,
-  errorMessage,
   readError,
   goHome,
   openAccountMenu,
@@ -81,11 +80,12 @@ export const importPk =
     await page.getByTestId('account-list-add-wallet-button').click();
     await page.getByTestId('choose-wallet-type-import-account').click();
 
-    await page.getByLabel('Enter your private key string here:').fill(privateKey);
+    await page.getByLabel('Enter your private key', { exact: true }).fill(privateKey);
     await page.getByTestId('import-account-confirm-button').click();
 
-    // A successful import returns to home on its own, while a rejected key stays on the form
-    const error = errorMessage(page);
+    // A successful import returns to home on its own, while a rejected key stays on the form with an
+    // alert right after the field
+    const error = page.locator('div:has(> #private-key-box) + [role="alert"]');
     await error.or(page.getByTestId('account-options-menu-button')).first().waitFor();
     const message = await readError(error);
     if (message) {
