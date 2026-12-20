@@ -1,4 +1,4 @@
-import { test as base, TestInfo } from '@playwright/test';
+import { test as base, TestInfo, WorkerInfo } from '@playwright/test';
 import { BrowserContext } from 'playwright-core';
 import { bootstrap, Dappwright, getWallet, OfficialOptions } from '../../src';
 
@@ -17,6 +17,24 @@ export const useProjectAccount = async (wallet: Dappwright, info: TestInfo): Pro
   if (account) await wallet.switchAccount(account);
 };
 
+/**
+ * Open the test dapp in a page that stays open for the worker's lifetime.
+ *
+ * A freshly set up Coinbase wallet doesn't open its popup for a dapp's connect or sign request unless
+ * another page on the dapp is already open. The first spec file used to leave one open by accident,
+ * since pages aren't closed in this shared context, so a spec that started in a fresh worker -
+ * including the one Playwright starts after a failed test - waited out the test timeout for a popup
+ * that never came.
+ */
+const primeCoinbase = async (context: BrowserContext, info: WorkerInfo): Promise<void> => {
+  const dappUrl = info.config.webServer?.url;
+  if (!dappUrl) return;
+
+  const page = await context.newPage();
+  await page.goto(dappUrl);
+  await page.waitForSelector('#ready');
+};
+
 export const testWithWallet = base.extend<{ wallet: Dappwright }, { walletContext: BrowserContext }>({
   walletContext: [
     async ({}, use, info) => {
@@ -27,6 +45,7 @@ export const testWithWallet = base.extend<{ wallet: Dappwright }, { walletContex
       });
 
       await useProjectAccount(wallet, info);
+      if (projectMetadata.wallet === 'coinbase') await primeCoinbase(browserContext, info);
 
       await use(browserContext);
       await browserContext.close();
