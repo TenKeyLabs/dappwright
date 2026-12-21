@@ -19,7 +19,7 @@
     "hardhat": "^3.25.0",
     "serve-handler": "6.1.8",
     "tsx": "^4.23.16",
-    "typescript": "^7.0"
+    "typescript": "^7.1"
   },
   "type": "module"
 }
